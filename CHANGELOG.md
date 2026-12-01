@@ -2,6 +2,10 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.36] — 2026-12-01
+
+- Solo documentazione. Provati su un PC reale «Annulla hardening» e la via d'uscita da terminale (ritorno in audit, arresto e riavvio del demone). Restano per la beta il secondo PC e il periodo in enforce.
+
 ## [0.0.35] — 2026-12-01
 
 - **Corretto (sicurezza)**: il controllo «si può autorizzare?» guardava solo il nome. `gnumv`, `gnucat` ecc. passavano, e un qualunque nome di coreutils in Rust o busybox (stesso inode) avrebbe autorizzato anche `cat`, `cp`, `rm`. Ora vengono rifiutati.
