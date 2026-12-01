@@ -98,9 +98,9 @@ type VpnConfig struct {
 // Vieta spazi, punto e virgola e slash: il nome finisce in comandi e regole nft.
 var ifaceNameRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 
-// validateInterfaces: `interface` e' una lista csv di nomi. Un nome strano finirebbe in log e comandi, e un
+// ValidateInterfaces: `interface` e' una lista csv di nomi. Un nome strano finirebbe in log e comandi, e un
 // duplicato proverebbe ad agganciare due volte lo stesso programma alla stessa interfaccia.
-func validateInterfaces(list string) error {
+func ValidateInterfaces(list string) error {
 	seen := map[string]bool{}
 	for _, n := range strings.Split(list, ",") {
 		n = strings.TrimSpace(n)
@@ -551,7 +551,7 @@ func (c *Config) Validate() error {
 	if c.RescanSeconds < 5 {
 		return fmt.Errorf("rescan_seconds deve essere >= 5")
 	}
-	if err := validateInterfaces(c.Interface); err != nil {
+	if err := ValidateInterfaces(c.Interface); err != nil {
 		return err
 	}
 	if c.Canary.Enabled {

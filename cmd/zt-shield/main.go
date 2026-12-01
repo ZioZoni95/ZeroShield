@@ -529,8 +529,7 @@ Opzioni:
 	}
 
 	// --- Canale di controllo privilegiato ----------------------------------------------
-	// Stesso protocollo per CLI/TUI/GUI future: oggi ping + rescan, root-only
-	// finche' non c'e' polkit. Non fatale come il socket IPC.
+	// Solo root: ping + rescan per `zt-shield ctl`. Non fatale come il socket IPC.
 	if cs, err := priv.NewServer(); err != nil {
 		log.Printf("⚠️ controllo non attivo: %v", err)
 	} else {

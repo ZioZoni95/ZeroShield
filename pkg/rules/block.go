@@ -8,11 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"zt-shield/internal/config"
 )
 
 // Le scelte fatte dalla GUI vivono in un blocco delimitato in fondo al config. Il resto del
@@ -190,7 +191,7 @@ func validate(c Choice) error {
 			return fmt.Errorf("modalita' %q non valida (audit|enforce)", m)
 		}
 	}
-	if err := ValidateInterfaces(c.Interface); err != nil {
+	if err := config.ValidateInterfaces(c.Interface); err != nil {
 		return err
 	}
 	if c.Canary != nil {
@@ -267,38 +268,8 @@ func hasManualKeys(rest string) bool {
 // (stessa chiave due volte). Il resto della GUI funziona; solo «Proteggi un mio file» resta spento.
 var ErrManualRules = errors.New("nel config ci sono gia' extra_rules scritte a mano: le regole personali si modificano li'")
 
-func hasManualExtraRules(rest string) bool {
-	var m map[string]any
-	if err := yaml.Unmarshal([]byte(rest), &m); err != nil {
-		return false
-	}
-	_, ok := m["extra_rules"]
-	return ok
-}
-
 // ErrManualInterface: `interface` e' scritta a mano nel config: la GUI non puo' definirla una seconda volta.
 var ErrManualInterface = errors.New("nel config c'e' gia' `interface` scritta a mano: modificala li' (o toglila per sceglierla dalla GUI)")
-
-var ifaceRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
-
-// ValidateInterfaces controlla una lista csv di nomi di interfaccia (stessa regola del demone).
-func ValidateInterfaces(list string) error {
-	seen := map[string]bool{}
-	for _, n := range strings.Split(list, ",") {
-		n = strings.TrimSpace(n)
-		if n == "" {
-			continue
-		}
-		if !ifaceRe.MatchString(n) {
-			return fmt.Errorf("interfaccia %q non valida", n)
-		}
-		if seen[n] {
-			return fmt.Errorf("interfaccia %q ripetuta", n)
-		}
-		seen[n] = true
-	}
-	return nil
-}
 
 // ErrManualFeature: `block_poisoning` o `canary` sono scritte a mano nel config: la GUI non le puo' definire una seconda volta.
 var ErrManualFeature = errors.New("nel config ci sono gia' `block_poisoning` o `canary` scritte a mano: modificale li' (o toglile per usare i pulsanti)")
@@ -316,31 +287,6 @@ func ManualKey(text, key string) bool {
 	}
 	_, ok := m[key]
 	return ok
-}
-
-// ManualInterface dice se il config ha `interface` scritta a mano (fuori dal blocco gestito).
-func ManualInterface(text string) bool {
-	before, _, after, found := split(text)
-	rest := text
-	if found {
-		rest = before + after
-	}
-	var m map[string]any
-	if err := yaml.Unmarshal([]byte(rest), &m); err != nil {
-		return false
-	}
-	_, ok := m["interface"]
-	return ok
-}
-
-// ManualExtraRules dice se il config ha extra_rules scritte a mano (fuori dal blocco gestito).
-func ManualExtraRules(text string) bool {
-	before, _, after, found := split(text)
-	rest := text
-	if found {
-		rest = before + after
-	}
-	return hasManualExtraRules(rest)
 }
 
 // Parse legge le scelte correnti dal blocco gestito. Se le chiavi stanno a mano fuori dal
@@ -376,10 +322,10 @@ func Apply(text string, c Choice) (string, error) {
 	if hasManualKeys(rest) {
 		return "", ErrManual
 	}
-	if len(c.ExtraRules) > 0 && hasManualExtraRules(rest) {
+	if len(c.ExtraRules) > 0 && ManualKey(text, "extra_rules") {
 		return "", ErrManualRules
 	}
-	if c.Interface != "" && ManualInterface(text) {
+	if c.Interface != "" && ManualKey(text, "interface") {
 		return "", ErrManualInterface
 	}
 	if (c.BlockPoisoning != nil && ManualKey(text, "block_poisoning")) || (c.Canary != nil && ManualKey(text, "canary")) {

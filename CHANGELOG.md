@@ -2,6 +2,10 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.38] — 2026-12-01
+
+- Snellimento: tolti il ramo polkit del canale di controllo (irraggiungibile: il socket è solo di root), la sua policy e le copie dei controlli su interfacce e chiavi scritte a mano. La TUI ora dice che il rescan richiede root.
+
 ## [0.0.37] — 2026-12-01
 
 Correzioni dall'audit completo del codice.

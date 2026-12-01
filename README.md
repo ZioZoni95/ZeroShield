@@ -166,7 +166,7 @@ flowchart TD
     ALLOW & DENY & LOG --> RING[("ring buffer di audit")]
     RING --> DAEMON["demone Go: Sync + rescan + inotify + canary<br/>fail-closed + watchdog"]
     DAEMON --> SOCK[("socket di lettura<br/>/run/zt-shield/api.sock")]
-    DAEMON --> CTRL[("socket di controllo<br/>/run/zt-shield/control.sock<br/>root o polkit")]
+    DAEMON --> CTRL[("socket di controllo<br/>/run/zt-shield/control.sock<br/>solo root")]
     SOCK --> UI["💻 zt-tui · 🖥️ zt-gui · 🔔 zt-tray (leggono)"]
     CTRL --> ACT["⚙️ azioni: rescan, avvio/stop, install, audit↔enforce, applica regole"]
     classDef deny fill:#fde7ea,stroke:#d70015,color:#4a0a12;
@@ -281,8 +281,7 @@ sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto i
 
 Variabili d'ambiente: `SHIELD_USER` (utente da proteggere in primo piano), `ZT_SOCKET` e `ZT_CONTROL` (solo
 per mock e test: il demone root le **ignora**). Percorsi: socket di lettura `/run/zt-shield/api.sock`
-(proprietà dell'utente protetto, `0600`), socket di controllo `/run/zt-shield/control.sock` (root, polkit
-`org.zeroshield.manage`), script in `/usr/share/zeroshield/scripts/`, documentazione in
+(proprietà dell'utente protetto, `0600`), socket di controllo `/run/zt-shield/control.sock` (solo root), script in `/usr/share/zeroshield/scripts/`, documentazione in
 `/usr/share/doc/zeroshield/`.
 
 ---
@@ -299,7 +298,7 @@ per mock e test: il demone root le **ignora**). Percorsi: socket di lettura `/ru
 ### Da pacchetto
 
 Ogni tag `v*` pubblica una **pre-release** con **un solo `.deb`** (`zeroshield_<versione>_amd64.deb`:
-demone, TUI, GUI, servizio, polkit e script) e `SHA256SUMS`. Ogni release è un'istantanea del codice al suo
+demone, TUI, GUI, servizio e script) e `SHA256SUMS`. Ogni release è un'istantanea del codice al suo
 tag, non cumulativa. Le versioni restano `0.0.x`; la `1.0.0` arriverà solo a prodotto testato e completo.
 
 ```bash
@@ -386,7 +385,7 @@ La versione dei binari è `<file VERSION>~dev+<commit>` per le build locali e `X
 Il demone pubblica stato ed eventi sul socket di lettura, di proprietà dell'utente in `user:` con modo `0600`:
 lo leggono solo lui e root (contiene PID, exe e percorsi), quindi un secondo utente locale non vede GUI e TUI
 (*permission denied*: è voluto). Leggere è libero; **agire** (rescan, avvio/stop, install, audit↔enforce)
-passa dal canale di controllo (controllo delle credenziali del peer + polkit `auth_admin`) o da `pkexec`:
+passa da `pkexec` (dialogo di sistema); il canale di controllo è riservato a root:
 mai click silenziosi, mai password maneggiate dalle UI. Ogni testo che arriva dai processi osservati è
 sanificato nel demone (`ipc.SafeText`) prima di raggiungere TUI e GUI.
 
@@ -438,7 +437,7 @@ zt-gui/     GUI Wails (frontend Vite + Go) con i suoi test nel browser
 configs/    shield.example.yaml
 VERSION     prossima versione da rilasciare (le build locali diventano <VERSION>~dev+<commit>)
 scripts/    hardening, FIDO2, servizio, VPN (kill-switch, NetworkManager, Proton) e relativi test
-packaging/  nfpm (.deb), unit systemd (demone e icona), policy polkit, .desktop
+packaging/  nfpm (.deb), unit systemd (demone e icona), .desktop
 docs/       documentazione (vedi sotto)
 ```
 
