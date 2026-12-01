@@ -65,7 +65,8 @@ Root locale, keylogger e disco non cifrato restano fuori scopo.
 - [ ] **Unit systemd**: provare `ProtectSystem=strict` e `CapabilityBoundingSet` in VM. Le direttive a basso rischio già presenti girano su un PC vero (il demone parte e resta attivo).
 - [x] ~~**L'hardening bloccava le VPN PPTP**~~ — corretto in 0.0.33 e **confermato dal vivo il 2026-11-26**. Limiti: PPTP scritte a mano (`pppd`) non rilevate; se il server cambia IP va riapplicato.
 - [ ] **«Annulla hardening» (0.0.34) mai eseguito su un sistema vero.** Chi aveva applicato l'hardening con una versione precedente non ha lo stato salvato: il firewall viene spento (lo dice l'anteprima).
-- [ ] **Programmi «multicall»: autorizzarne uno li autorizza tutti (medio, visto il 2026-11-26).** Su Ubuntu con coreutils in Rust `cat`, `ls`, `rm`, `ln`, `truncate` sono lo stesso inode (anche `busybox` funziona così): autorizzare `cat` per una protezione autorizza anche gli altri. La GUI non avvisa ancora.
+- [x] ~~**Controllo dei programmi autorizzabili aggirabile dal nome**~~ — corretto in 0.0.35: `gnumv`/`gnucat` passavano, e un nome qualunque di coreutils o busybox (stesso inode) autorizzava anche `cat`. La correzione è nella GUI; il demone onora ancora ciò che è scritto a mano nel config.
+- [x] ~~**Collaudo hook su kernel reale (rename, link, truncate, ftruncate, `deny_write`)**~~ — tutto come atteso il 2026-12-01, kernel 7.0, su file finti (con `gnumv` come programma autorizzato).
 - [ ] **Script** `setup_fido2.sh` in VM con snapshot. `harden_system.sh`: restano `corporate`, `public-wifi`, `paranoid` e il traffico dai container verso servizi dell'host.
 - [ ] **Test furto-token** in VM isolata: infostealer simulato, reverse shell host-only.
 - [ ] **Pentest LAN** da macchina esterna ([`TESTING.md`](TESTING.md), Test 5).

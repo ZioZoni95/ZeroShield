@@ -5,7 +5,7 @@ La versione resta **alpha** (nessun tag `beta`) finché i bloccanti non sono chi
 
 ## Bloccanti
 
-- [ ] `scripts/collaudo_hooks.sh` tutto verde, con e senza `deny_write`
+- [x] `scripts/collaudo_hooks.sh` tutto verde (2026-12-01), con e senza `deny_write`
 - [ ] «Annulla hardening» provato dal vivo
 - [ ] Installazione da zero, aggiornamento e disinstallazione su un secondo PC o VM usa e getta
 - [ ] Ritorno in «Solo osserva» provato con GUI chiusa o demone in errore

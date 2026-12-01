@@ -89,12 +89,30 @@ func TestVerdict(t *testing.T) {
 	cases := map[string]bool{
 		"/usr/local/bin/k3d": true, "/usr/bin/kubectl": true, "/opt/google/chrome/chrome": true,
 		"/usr/bin/cat": false, "/usr/bin/bash": false, "/usr/bin/python3.12": false,
+		"/usr/bin/gnumv": false, "/usr/bin/gnucat": false,
 		"/tmp/ssh": false, "/home/u/.local/bin/oh-my-posh": false, "/usr/bin/curl": false,
 	}
 	for exe, want := range cases {
 		if ok, why := Verdict(exe); ok != want || (!ok && why == "") {
 			t.Errorf("%s: ok=%v why=%q, atteso %v", exe, ok, why, want)
 		}
+	}
+}
+
+// Un hard link (altro nome, stesso inode) di un binario multicall va riconosciuto.
+func TestSameAsAny(t *testing.T) {
+	dir := t.TempDir()
+	multi, alias, other := filepath.Join(dir, "coreutils"), filepath.Join(dir, "date"), filepath.Join(dir, "ssh")
+	for _, p := range []string{multi, other} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(multi, alias); err != nil {
+		t.Fatal(err)
+	}
+	if !sameAsAny(alias, []string{multi}) || sameAsAny(other, []string{multi}) || sameAsAny(alias, []string{filepath.Join(dir, "assente")}) {
+		t.Error("riconoscimento del multicall sbagliato")
 	}
 }
 

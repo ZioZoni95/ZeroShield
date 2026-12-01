@@ -7,6 +7,8 @@ Prima di ogni prova scrivi l'esito in [`PUNTI_APERTI.md`](PUNTI_APERTI.md): ✅ 
 
 ## 0. Preparazione
 
+**Eseguito il 2026-12-01 su kernel 7.0: sezioni 1 e 2 tutte come atteso.** Le tabelle sotto usano `mv`/`cat`; lo script usa `rename.ul` e `iconv`, che la GUI accetta.
+
 Le sezioni 1 e 2 si fanno con lo script (anche su un PC reale: tocca solo file finti in `~/zs-collaudo`):
 `scripts/collaudo_hooks.sh prepara`, crea le due protezioni che indica, poi `scripts/collaudo_hooks.sh prova`
 e, attivato `deny_write` su `zs-a`, `scripts/collaudo_hooks.sh prova deny_write`.

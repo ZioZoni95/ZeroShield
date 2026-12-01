@@ -6,8 +6,11 @@
 # Uso: collaudo_hooks.sh prepara | prova [deny_write]
 set -uo pipefail
 D="${ZS_DIR:-$HOME/zs-collaudo}"
-MV="$(readlink -f "$(command -v mv)")"
+# mv e gnumv sono rifiutati dalla GUI (copiatori generici): si rinomina con rename.ul.
+MV="$(command -v rename.ul)" || { echo "Manca rename.ul (pacchetto util-linux-extra)"; exit 1; }
 CAT="$(readlink -f "$(command -v cat)")"
+# Lettore autorizzato per zs-b: la GUI rifiuta cat (lettore generico), iconv no.
+READER="$(readlink -f "$(command -v iconv)")"
 
 # Ricrea i file e aspetta il rescan del demone (inode nuovi = mappe da aggiornare).
 reset_files() {
@@ -22,7 +25,7 @@ prepara)
     mkdir -p "$D"; reset_files
     echo "File finti in $D. Ora nella GUI → Regole → «Proteggi un mio file», due protezioni in Blocca:"
     echo "  zs-a : $D/a1 e $D/a2  — programma autorizzato: $MV"
-    echo "  zs-b : $D/b1          — programma autorizzato: $CAT"
+    echo "  zs-b : $D/b1          — programma autorizzato: $READER"
     echo "Poi: $0 prova"
     exit 0 ;;
 prova) ;;
@@ -50,19 +53,19 @@ if [ "${2:-}" = deny_write ]; then
     echo "== zs-a con deny_write"
     reset_files
     t negato "append da programma non autorizzato" sh_ 'echo x >> a1'
-    t passa  "mv autorizzato (andata e ritorno)" sh_ "$MV a1 a1.bak && $MV a1.bak a1"
+    t passa  "rinomina autorizzata (andata e ritorno)" sh_ "$MV a1 a1.bak a1 && $MV a1.bak a1 a1.bak"
     t negato "open in scrittura da python" sh_ "python3 -c \"open('a1','w')\""
 else
     echo "== rename"
     reset_files
-    t passa  "mv autorizzato verso nome non protetto" sh_ "$MV a2 n2"
-    t passa  "mv di ritorno" sh_ "$MV n2 a2"
+    t passa  "rinomina autorizzata verso nome non protetto" sh_ "$MV a2 n2 a2"
+    t passa  "rinomina di ritorno" sh_ "$MV n2 a2 n2"
     reset_files
-    t negato "mv da zs-a sopra un file di zs-b" sh_ "$MV a2 b1"
+    t negato "rinomina da zs-a sopra un file di zs-b" sh_ "$MV a2 b1 a2"
     reset_files
-    t negato "mv di file libero sopra zs-b" sh_ "$MV n1 b1"
+    t negato "rinomina di file libero sopra zs-b" sh_ "$MV n1 b1 n1"
     reset_files
-    t passa  "cat autorizzato su zs-b" sh_ "$CAT b1"
+    t passa  "lettore autorizzato su zs-b" sh_ "$READER b1"
     t negato "cat non autorizzato su zs-a" sh_ "$CAT a1"
     t negato "rename da python" sh_ "python3 -c \"import os; os.rename('a1','n3')\""
     echo "== modifiche senza deny_write"

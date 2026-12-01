@@ -2,6 +2,12 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.35] — 2026-12-01
+
+- **Corretto (sicurezza)**: il controllo «si può autorizzare?» guardava solo il nome. `gnumv`, `gnucat` ecc. passavano, e un qualunque nome di coreutils in Rust o busybox (stesso inode) avrebbe autorizzato anche `cat`, `cp`, `rm`. Ora vengono rifiutati.
+- **Collaudo degli hook su kernel reale**: rename (compreso ZS-005), link, truncate, ftruncate e `deny_write` tutti come atteso.
+- `collaudo_hooks.sh` usa `rename.ul` e `iconv` (`cat` e `mv` sono rifiutati dalla GUI). Questa variante non è ancora stata eseguita con le regole attive.
+
 ## [0.0.34] — 2026-11-26
 
 - **Annulla hardening**: `harden_system.sh --undo` e il collegamento nella scheda di Funzioni (anteprima, poi conferma). Alla prima applicazione lo script annota com'erano `ufw` e `avahi` (`/etc/zt-shield/harden.state`). Provato con comandi finti e `--dry-run`, non ancora dal vivo.
