@@ -100,7 +100,7 @@ render_ruleset() {
     echo "  }"
     # Traffico inoltrato (container, VM): senza questa catena usciva in chiaro anche con il tunnel giu'.
     # Restano il tunnel, le reti locali dichiarate e il traffico tra i bridge dei container.
-    echo "  chain fwd { type filter hook forward priority 0; policy drop;"
+    echo "  chain routed { type filter hook forward priority 0; policy drop;"
     echo "    oifname \"$tun\" accept"
     echo "    iifname \"$tun\" accept"
     local br
