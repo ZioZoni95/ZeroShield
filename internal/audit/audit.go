@@ -37,7 +37,7 @@ type Event struct {
 	Comm   [16]byte // TASK_COMM_LEN: troncato dal kernel, NON null-terminato
 	Rule   uint32
 	Inode  uint64
-	Action uint32 // 1 = bloccato, 0 = solo audit
+	Action uint32 // bit0: 1 = bloccato, 0 = solo audit; bit1: libreria non di root
 	Pad    uint32
 	// ExeIno/ExeDev: identita' del binario che ha aperto il file (0 = non letta). Permette di ricavare il percorso
 	// anche quando il processo e' gia' uscito.
@@ -171,7 +171,7 @@ func Run(rd *ringbuf.Reader, format string, ruleName func(uint32) string, resolv
 		exe, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", ev.PID))
 		exe = ipc.SafeText(resolveExeFallback(exe, ev, comm, resolve))
 		action := "audit"
-		if ev.Action == 1 {
+		if ev.Action&1 != 0 {
 			action = "blocked"
 		}
 		rule := ruleName(ev.Rule)
@@ -189,7 +189,7 @@ func Run(rd *ringbuf.Reader, format string, ruleName func(uint32) string, resolv
 		// Due icone distinte: in audit l'utente deve capire che NON e' successo niente
 		// e che quello che vede e' una prova che il blocco avrebbe funzionato.
 		icon := "👁️ [AUDIT]"
-		if ev.Action == 1 {
+		if ev.Action&1 != 0 {
 			icon = "🚨 [BLOCCATO]"
 		}
 		// `exe` e' il path del binario autoreale; vuoto se il processo e' gia' sparito.
@@ -198,7 +198,11 @@ func Run(rd *ringbuf.Reader, format string, ruleName func(uint32) string, resolv
 			// Ne' /proc ne' l'indice hanno dato un percorso: resta l'identita' per cercarlo a mano (find / -xdev -inum N).
 			exe = fmt.Sprintf("(sconosciuto, inode %d)", ev.ExeIno)
 		}
-		log.Printf("%s regola=%s PID=%d comm='%s' exe=%s inode=%d", icon, rule, ev.PID, comm, exe, ev.Inode)
+		what := ""
+		if ev.Action&2 != 0 {
+			what = " (libreria non di root dentro un programma autorizzato)"
+		}
+		log.Printf("%s regola=%s PID=%d comm='%s' exe=%s inode=%d%s", icon, rule, ev.PID, comm, exe, ev.Inode, what)
 	}
 }
 

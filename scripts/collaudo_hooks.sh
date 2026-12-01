@@ -23,6 +23,8 @@ reset_files() {
 case "${1:-}" in
 prepara)
     mkdir -p "$D"; reset_files
+    # Una libreria di sistema copiata dall'utente: stesso contenuto, ma non di root.
+    cp -L "$(find /usr/lib -name 'libz.so.1' | head -1)" "$D/lib.so"
     echo "File finti in $D. Ora nella GUI → Regole → «Proteggi un mio file», due protezioni in Blocca:"
     echo "  zs-a : $D/a1 e $D/a2  — programma autorizzato: $MV"
     echo "  zs-b : $D/b1          — programma autorizzato: $READER"
@@ -77,6 +79,13 @@ else
     t negato "truncate (path_truncate)" sh_ 'truncate -s0 a1'
     t negato "ftruncate (file_truncate, kernel >= 6.2)" sh_ "python3 -c \"f=open('a1','r+'); f.truncate(0)\""
     t negato "cancellazione" sh_ 'rm -f a1'
+    echo "== cartella dei segreti e librerie estranee"
+    reset_files
+    t negato "rinomina della cartella che contiene i segreti" python3 -c "import os; os.rename('$D', '$D.x')"
+    [ -d "$D.x" ] && mv "$D.x" "$D"
+    # ld.so non esce con errore se non riesce a caricare la libreria: lo dice su stderr.
+    t negato "LD_PRELOAD di una libreria non di root in un programma autorizzato" \
+        bash -c "! LD_PRELOAD='$D/lib.so' '$READER' '$D/b1' 2>&1 >/dev/null | grep -qE 'cannot be preloaded|failed to map'"
 fi
 reset_files
 echo

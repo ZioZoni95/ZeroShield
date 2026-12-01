@@ -69,8 +69,8 @@ Root locale, keylogger e disco non cifrato restano fuori scopo.
 
 Dalla lettura del codice, non riprodotti dal vivo.
 
-- [ ] **Rinominando la cartella di un segreto la protezione cade (alto).**
-- [ ] **`LD_PRELOAD` e simili infilano codice in un programma autorizzato (alto).**
+- [ ] **Rinominando la cartella di un segreto la protezione cadeva (alto)** — corretto in 0.0.39 (le cartelle sono in mappa, non rinominabili). **Da collaudare dal vivo** (`scripts/collaudo_hooks.sh`).
+- [ ] **`LD_PRELOAD` e simili infilavano codice in un programma autorizzato (alto)** — corretto in 0.0.39 (`lsm/mmap_file`: niente codice da file non di root). **Da collaudare dal vivo.** Restano: memoria anonima/JIT e `ptrace`; possibili falsi blocchi in programmi autorizzati che caricano librerie dalla home (browser con i plugin video, solo con la protezione dei browser).
 - [x] Corretti in 0.0.37: profilo importato che autorizzava `bash`/`cat`; modalità letta dalla regola sbagliata; GUI che rinotificava gli eventi riletti; esche cancellate non ricreate; canary che seguiva collegamenti verso il sistema; XDP proposto su interfacce non Ethernet; «Annulla hardening» che non rimetteva le politiche di `ufw`; kill-switch che lasciava uscire i container; memoria del canary; backup del config senza limite.
 
 - [x] ~~**Controllo dei programmi autorizzabili aggirabile dal nome**~~ — corretto in 0.0.35: `gnumv`/`gnucat` passavano, e un nome qualunque di coreutils o busybox (stesso inode) autorizzava anche `cat`. La correzione è nella GUI; il demone onora ancora ciò che è scritto a mano nel config.

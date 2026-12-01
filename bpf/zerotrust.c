@@ -52,6 +52,13 @@
 // passa dalla whitelist anche senza deny_write.
 #define O_TRUNC 01000
 
+// Valore di protected_files: bit31 = deny_write, bit30 = e' una cartella che contiene segreti (si puo' aprire,
+// non rinominare), bit0-29 = id regola.
+#define PROT_DIR     (1u << 30)
+#define RULE_ID_MASK 0x3FFFFFFF
+#define PROT_EXEC_BIT 4
+#define ACTION_LIB   2 // bit di audit_event.action: l'evento riguarda una libreria, non un segreto
+
 // Errno restituito all'utente quando l'accesso e' negato. Deve essere NEGATIVO:
 // il contratto degli hook LSM e' "0 = consenti, <0 = nega con errno".
 // (Restituirlo positivo e' un errore classico: l'utente vede successo e nessun errore.)
@@ -342,6 +349,15 @@ struct {
     __uint(max_entries, 64 * 1024);
 } egress_logs SEC(".maps");
 
+// Binari autorizzati (di qualunque regola) -> id della regola piu' severa. Serve a zt_mmap_file: sapere in
+// fretta se il processo corrente e' uno di quelli che possono leggere segreti.
+struct {
+    __uint(type, BPF_MAP_TYPE_HASH);
+    __uint(max_entries, 1024);
+    __type(key, struct file_key);
+    __type(value, __u32);
+} guarded_exes SEC(".maps");
+
 // Helper: legge un'impostazione con fallback. __always_inline perche' una funzione
 // esterna non e' ammessa in BPF e il verifier la richiede sempre inlined.
 static __always_inline __u32 setting(__u32 key, __u32 def) {
@@ -554,7 +570,9 @@ int BPF_PROG(zt_file_open, struct file *file) {
         return 0; // file non protetto: percorso caldo, esce subito
     // Valore: bit31 = deny_write della regola, bit0-30 = id regola.
     // Cosi' niente nuova mappa: una lookup sola resta una lookup sola.
-    __u32 rule = *rp & 0x7FFFFFFF;
+    if (*rp & PROT_DIR)
+        return 0; // elencare ~/.ssh resta libero: la cartella e' in mappa solo per non poterla rinominare
+    __u32 rule = *rp & RULE_ID_MASK;
     int deny_write = (*rp >> 31) & 1;
 
     // Write-only open: passa, A MENO che la regola abbia deny_write.
@@ -587,6 +605,36 @@ static __always_inline void mark_touch(__u32 rule) {
     t.ts = bpf_ktime_get_ns();
     t.rule = rule;
     bpf_map_update_elem(&touched, &tgid, &t, BPF_ANY);
+}
+
+// rule_enforced: la modalita' della singola regola, se impostata, sovrascrive quella globale.
+static __always_inline __u32 rule_enforced(__u32 rule) {
+    __u32 enforce = setting(SETTING_ENFORCE, 1);
+    __u32 rkey = rule;
+    __u32 *rmode = bpf_map_lookup_elem(&rule_modes, &rkey);
+    if (rmode) {
+        if (*rmode == RULE_MODE_AUDIT)
+            enforce = 0;
+        else if (*rmode == RULE_MODE_ENFORCE)
+            enforce = 1;
+    }
+    return enforce;
+}
+
+// emit_audit: reserve + submit, cosi' con il buffer pieno non si scrive nulla e non si blocca mai.
+static __always_inline void emit_audit(__u32 rule, __u64 ino, __u32 action, __u64 exe_ino, __u64 exe_dev) {
+    struct audit_event *event = bpf_ringbuf_reserve(&audit_logs, sizeof(*event), 0);
+    if (!event)
+        return;
+    event->pid = bpf_get_current_pid_tgid() >> 32; // i bit alti sono il tgid
+    bpf_get_current_comm(&event->comm, sizeof(event->comm));
+    event->rule = rule;
+    event->ino = ino;
+    event->action = action; // bit0: 1 = bloccato; bit1: libreria
+    event->pad = 0;
+    event->exe_ino = exe_ino;
+    event->exe_dev = exe_dev;
+    bpf_ringbuf_submit(event, 0);
 }
 
 // check_access: cuore comune di file_open/unlink/rename. 0 = consenti,
@@ -626,31 +674,8 @@ static __always_inline int check_access(struct file_key fk, __u32 rule) {
     }
 
     // -- Audit + decisione ----------------------------------------------------------------
-    __u32 enforce = setting(SETTING_ENFORCE, 1);
-    // Modalita' della singola regola: sovrascrive quella globale se impostata.
-    __u32 rkey = rule;
-    __u32 *rmode = bpf_map_lookup_elem(&rule_modes, &rkey);
-    if (rmode) {
-        if (*rmode == RULE_MODE_AUDIT)
-            enforce = 0;
-        else if (*rmode == RULE_MODE_ENFORCE)
-            enforce = 1;
-    }
-
-    // reserve + submit invece di output: reserve non puo' fallire per spazio
-    // (restituisce NULL) e permette di non scrivere nulla, quindi l'evento non blocca mai.
-    struct audit_event *event = bpf_ringbuf_reserve(&audit_logs, sizeof(*event), 0);
-    if (event) {
-        event->pid = bpf_get_current_pid_tgid() >> 32; // i bit alti sono il tgid
-        bpf_get_current_comm(&event->comm, sizeof(event->comm));
-        event->rule = rule;
-        event->ino = fk.ino;
-        event->action = enforce ? 1 : 0; // 0 = osservato ma consentito (audit)
-        event->pad = 0;
-        event->exe_ino = exe_ino;
-        event->exe_dev = exe_dev;
-        bpf_ringbuf_submit(event, 0);
-    }
+    __u32 enforce = rule_enforced(rule);
+    emit_audit(rule, fk.ino, enforce ? 1 : 0, exe_ino, exe_dev);
 
     if (!enforce)
         mark_touch(rule); // in audit il processo legge davvero il segreto: anche lui e' da seguire
@@ -659,7 +684,6 @@ static __always_inline int check_access(struct file_key fk, __u32 rule) {
     // (vedi testa funzione): creazione chiavi e backup funzionano di default.
     return enforce ? -EACCES : 0;
 }
-
 // ---------------------------------------------------------------------------
 // 3. LSM: anti-cancellazione e anti-rename dei segreti
 // ---------------------------------------------------------------------------
@@ -670,9 +694,8 @@ static __always_inline int check_access(struct file_key fk, __u32 rule) {
 // whitelist di file_open: `rm ~/.ssh/id_ed25519` da shell non whitelistata
 // viene negato in enforce.
 //
-// Limite: rename sposta anche FUORI protezione? No: l'hook vede l'inode
-// sorgente (protetto) e nega prima dello spostamento. La rmdir di una
-// directory contenente segreti NON e' coperta (solo file regolari in mappa).
+// Anche le cartelle che contengono segreti sono in mappa (PROT_DIR): rinominarne una porterebbe i file fuori
+// dai percorsi della regola. La rmdir non serve coprirla: riesce solo su cartelle vuote.
 SEC("lsm/inode_unlink")
 int BPF_PROG(zt_file_unlink, struct inode *dir, struct dentry *dentry) {
     struct inode *victim = BPF_CORE_READ(dentry, d_inode);
@@ -684,7 +707,7 @@ int BPF_PROG(zt_file_unlink, struct inode *dir, struct dentry *dentry) {
     __u32 *rp = bpf_map_lookup_elem(&protected_files, &fk);
     if (!rp)
         return 0;
-    return check_access(fk, *rp & 0x7FFFFFFF);
+    return check_access(fk, *rp & RULE_ID_MASK);
 }
 
 // Creare un hard link a un file protetto con un altro nome: il file resterebbe leggibile dall'alias se il nome originale
@@ -702,7 +725,7 @@ int BPF_PROG(zt_inode_link, struct dentry *old_dentry, struct inode *dir, struct
     __u32 *rp = bpf_map_lookup_elem(&protected_files, &fk);
     if (!rp)
         return 0;
-    return check_access(fk, *rp & 0x7FFFFFFF);
+    return check_access(fk, *rp & RULE_ID_MASK);
 }
 
 SEC("lsm/inode_rename")
@@ -721,7 +744,7 @@ int BPF_PROG(zt_file_rename, struct inode *old_dir, struct dentry *old_dentry,
             // la destinazione puo' appartenere a un'altra regola (ZS-005, revisione 2026-11-05), per
             // cui il processo potrebbe non essere autorizzato. Prima qui c'era `return check_access(...)`
             // e un rename A -> B passava con il solo permesso per A.
-            int ret = check_access(fk, *rp & 0x7FFFFFFF);
+            int ret = check_access(fk, *rp & RULE_ID_MASK);
             if (ret)
                 return ret;
         }
@@ -739,7 +762,7 @@ int BPF_PROG(zt_file_rename, struct inode *old_dir, struct dentry *old_dentry,
     rp = bpf_map_lookup_elem(&protected_files, &fk);
     if (!rp)
         return 0;
-    return check_access(fk, *rp & 0x7FFFFFFF);
+    return check_access(fk, *rp & RULE_ID_MASK);
 }
 
 // truncate(2)/ftruncate(2) su un segreto: stesso wipe di O_TRUNC ma senza open
@@ -758,7 +781,7 @@ int BPF_PROG(zt_path_truncate, const struct path *path) {
     __u32 *rp = bpf_map_lookup_elem(&protected_files, &fk);
     if (!rp)
         return 0;
-    return check_access(fk, *rp & 0x7FFFFFFF);
+    return check_access(fk, *rp & RULE_ID_MASK);
 }
 
 // ftruncate(2) su un fd gia' aperto (kernel >= 6.2). OPZIONALE: sui kernel che non hanno
@@ -775,7 +798,44 @@ int BPF_PROG(zt_file_truncate, struct file *file) {
     __u32 *rp = bpf_map_lookup_elem(&protected_files, &fk);
     if (!rp)
         return 0;
-    return check_access(fk, *rp & 0x7FFFFFFF);
+    return check_access(fk, *rp & RULE_ID_MASK);
+}
+
+// ---------------------------------------------------------------------------
+// 3b. LSM: niente codice di altri dentro i programmi autorizzati
+// ---------------------------------------------------------------------------
+//
+// La whitelist riconosce il programma, non cio' che ci gira dentro: con LD_PRELOAD (o `ssh -I lib.so`) il codice di
+// chiunque diventava "ssh" e leggeva le chiavi. Un programma autorizzato non puo' mappare come eseguibile un file che
+// non e' di root. Le librerie di sistema sono di root, quindi il percorso caldo esce al secondo controllo.
+// Limite: codice in memoria anonima (JIT) e ptrace non passano di qui.
+SEC("lsm/mmap_file")
+int BPF_PROG(zt_mmap_file, struct file *file, unsigned long reqprot, unsigned long prot, unsigned long flags) {
+    if (!file || !(prot & PROT_EXEC_BIT))
+        return 0;
+    if (BPF_CORE_READ(file, f_inode, i_uid.val) == 0)
+        return 0;
+    struct task_struct *task = bpf_get_current_task_btf();
+    if (!task)
+        return 0;
+    struct mm_struct *mm = BPF_CORE_READ(task, mm);
+    if (!mm)
+        return 0;
+    struct file *exe_file = BPF_CORE_READ(mm, exe_file);
+    if (!exe_file)
+        return 0;
+    struct inode *exe = BPF_CORE_READ(exe_file, f_inode);
+    if (!exe)
+        return 0;
+    struct file_key ek = {};
+    ek.ino = BPF_CORE_READ(exe, i_ino);
+    ek.dev = BPF_CORE_READ(exe, i_sb, s_dev);
+    __u32 *rule = bpf_map_lookup_elem(&guarded_exes, &ek);
+    if (!rule)
+        return 0;
+    __u32 enforce = rule_enforced(*rule);
+    emit_audit(*rule, BPF_CORE_READ(file, f_inode, i_ino), ACTION_LIB | (enforce ? 1 : 0), ek.ino, ek.dev);
+    return enforce ? -EACCES : 0;
 }
 
 // ---------------------------------------------------------------------------

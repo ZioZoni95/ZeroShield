@@ -202,6 +202,8 @@ Opzioni:
 		objs.LSMPrograms(),
 		home, cfg.AllRules())
 
+	mgr.SetGuarded(objs.GuardedExes)
+
 	// Richieste di rescan (da `ctl rescan`, dalla UI e da inotify). Capienza 1: una
 	// richiesta in coda basta, le altre si fondono.
 	rescanReq := make(chan struct{}, 1)
@@ -227,7 +229,7 @@ Opzioni:
 		log.Fatal(err)
 	}
 	defer mgr.Close()
-	log.Println("🛡️ Hook LSM 'file_open' attivo.")
+	log.Println("🛡️ Hook LSM attivi (file, cartelle dei segreti, librerie dei programmi autorizzati).")
 
 	// Avvisa su filesystem dove la chiave dev+inode non matcha (btrfs/overlay):
 	// prima la protezione era inerte in silenzio, ora almeno un log a avvio.
