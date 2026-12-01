@@ -71,6 +71,7 @@ type key struct {
 type Manager struct {
 	protected *ebpf.Map
 	allowed   *ebpf.Map
+	guarded   *ebpf.Map
 	progs     []*ebpf.Program
 	home      string
 	rules     []config.Rule
@@ -81,6 +82,9 @@ type Manager struct {
 
 // SetWatcher collega un Watcher: a ogni Sync riceve le directory da osservare.
 func (m *Manager) SetWatcher(w *Watcher) { m.watcher = w }
+
+// SetGuarded collega la mappa guarded_exes (binari autorizzati, per zt_mmap_file).
+func (m *Manager) SetGuarded(g *ebpf.Map) { m.guarded = g }
 
 func New(protected, allowed *ebpf.Map, progs []*ebpf.Program, home string, rules []config.Rule) *Manager {
 	return &Manager{protected: protected, allowed: allowed, progs: progs, home: home, rules: rules}
@@ -246,8 +250,24 @@ func (m *Manager) Sync() (protected, allowed int) {
 		}
 	}
 
+	// Le cartelle dei segreti stanno nella stessa mappa, dopo i file: se non c'e' posto si perdono loro.
+	dirs := 0
+	for k, v := range sel.anc {
+		if _, file := wantFiles[k]; file {
+			continue
+		}
+		if len(wantFiles) >= maxProtectedFiles {
+			m.warnOnce("anc-full", "⚠️ mappa piena: alcune cartelle dei segreti restano rinominabili")
+			break
+		}
+		wantFiles[k] = v
+		dirs++
+	}
 	failFiles := m.reconcile(m.protected, wantFiles)
 	failExes := m.reconcile(m.allowed, wantExes)
+	if m.guarded != nil {
+		failExes += m.reconcile(m.guarded, guardMap(wantExes, m.rules))
+	}
 	if failFiles+failExes > 0 {
 		// Un errore di scrittura non deve passare per «protezione attiva»: i conteggi restituiti sono
 		// quelli davvero scritti, e il demone lo dice (revisione 2026-11-05: errori Put solo loggati).
@@ -256,7 +276,7 @@ func (m *Manager) Sync() (protected, allowed int) {
 	if m.watcher != nil {
 		m.watcher.Set(sel.dirs)
 	}
-	return len(wantFiles) - failFiles, len(wantExes) - failExes
+	return len(wantFiles) - dirs - failFiles, len(wantExes) - failExes
 }
 
 // warnOnce logga un avviso una sola volta per chiave: il rescan gira ogni pochi secondi.
@@ -428,6 +448,62 @@ type selection struct {
 	want    map[key]uint32
 	dropped map[string]int // regola -> file scartati per i tetti
 	dirs    []string       // directory da osservare con inotify
+	// anc: cartelle che contengono un segreto. Senza, `mv ~/.ssh /tmp/x` faceva sparire i file dai percorsi
+	// della regola, il rescan li toglieva dalla mappa e diventavano leggibili da chiunque.
+	anc map[key]uint32
+}
+
+// dirBit: il valore marca una cartella (PROT_DIR in zerotrust.c).
+const dirBit = 1 << 30
+
+// ruleRank: quanto e' severa la modalita' propria di una regola ("" = quella globale, in mezzo).
+func ruleRank(rules []config.Rule, id uint32) int {
+	switch rules[id-1].Mode {
+	case "enforce":
+		return 2
+	case "audit":
+		return 0
+	}
+	return 1
+}
+
+// guardMap: binario autorizzato -> la sua regola piu' severa.
+func guardMap(exes map[key]uint32, rules []config.Rule) map[key]uint32 {
+	out := map[key]uint32{}
+	for k := range exes {
+		g := key{Ino: k.Ino, Dev: k.Dev}
+		cur, ok := out[g]
+		if !ok || ruleRank(rules, k.Extra) > ruleRank(rules, cur) || (ruleRank(rules, k.Extra) == ruleRank(rules, cur) && k.Extra < cur) {
+			out[g] = k.Extra
+		}
+	}
+	return out
+}
+
+// shortcut: si ricalcola per ogni file a ogni rescan; con migliaia di file conviene ricordare le cartelle gia' viste.
+// addAncestors mette in anc le cartelle dell'utente che contengono path, sia per il percorso scritto nella regola sia
+// per quello reale: sono quelle che l'utente puo' rinominare. La home e le cartelle di root restano fuori.
+func addAncestors(anc map[key]uint32, rules []config.Rule, home, path string, owner int64, id uint32) {
+	paths := []string{path}
+	if real, err := filepath.EvalSymlinks(path); err == nil && real != path {
+		paths = append(paths, real)
+	}
+	for _, p := range paths {
+		for d := filepath.Dir(p); d != "/" && d != "." && d != filepath.Clean(home); d = filepath.Dir(d) {
+			// Lstat e Stat: se d e' un collegamento si protegge sia il collegamento sia la cartella puntata.
+			for _, stat := range []func(string, *syscall.Stat_t) error{syscall.Lstat, syscall.Stat} {
+				var st syscall.Stat_t
+				if stat(d, &st) != nil || (owner >= 0 && int64(st.Uid) != owner) {
+					continue
+				}
+				dev := uint64(st.Dev)
+				k := key{Ino: st.Ino, Dev: unix.Major(dev)<<20 | unix.Minor(dev)}
+				if cur, ok := anc[k]; !ok || ruleRank(rules, id) > ruleRank(rules, cur&^dirBit) {
+					anc[k] = id | dirBit
+				}
+			}
+		}
+	}
 }
 
 // selectFiles decide quali file entrano in protected_files, in modo deterministico:
@@ -440,7 +516,7 @@ type selection struct {
 // fuori le chiavi vere: al peggio perde protezione solo la sua stessa regola, e il log lo
 // dice. Le directory attraversate vanno a inotify per intercettare file nuovi subito.
 func selectFiles(home string, rules []config.Rule, owner int64) selection {
-	sel := selection{want: map[key]uint32{}, dropped: map[string]int{}}
+	sel := selection{want: map[key]uint32{}, dropped: map[string]int{}, anc: map[key]uint32{}}
 	type perRule struct {
 		val    uint32
 		walked []string
@@ -454,6 +530,7 @@ func selectFiles(home string, rules []config.Rule, owner int64) selection {
 		if !ok {
 			return true // sparito: non e' un fallimento di capienza
 		}
+		addAncestors(sel.anc, rules, home, path, owner, val&^(uint32(1<<31)))
 		if _, dup := sel.want[k]; dup {
 			sel.want[k] = val // stesso file in due regole: vince l'ultima, come prima del refactor
 			return true

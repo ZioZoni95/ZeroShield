@@ -2,6 +2,14 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.39] — 2026-12-01
+
+Sicurezza, dai due punti più gravi dell'audit. **Verificatore del kernel passato in CI; comportamento non ancora collaudato dal vivo.**
+
+- **Cartelle dei segreti**: non si possono più rinominare da programmi non autorizzati (`mv ~/.ssh /tmp/x` sbloccava i file). Elencarle resta libero.
+- **Librerie estranee**: un programma autorizzato non può caricare codice eseguibile da file non di root (`LD_PRELOAD`, `ssh -I`). Compare nel journal come «libreria non di root dentro un programma autorizzato».
+- `collaudo_hooks.sh` prova entrambi (rieseguire `prepara`).
+
 ## [0.0.38] — 2026-12-01
 
 - Snellimento: tolti il ramo polkit del canale di controllo (irraggiungibile: il socket è solo di root), la sua policy e le copie dei controlli su interfacce e chiavi scritte a mano. La TUI ora dice che il rescan richiede root.

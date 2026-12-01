@@ -350,3 +350,34 @@ func TestMissingBaseMessageIsOneSortedLine(t *testing.T) {
 		t.Errorf("una riga sola, in ordine: %q", msg)
 	}
 }
+
+// Le cartelle che contengono un segreto vanno in mappa (per non poterle rinominare), la home no.
+func TestSelectFilesMarksSecretDirs(t *testing.T) {
+	home := t.TempDir()
+	file := filepath.Join(home, ".config", "gh", "hosts.yml")
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rules := []config.Rule{{Name: "r", Paths: []string{".config/gh/hosts.yml"}, DenyWrite: true}}
+	sel := selectFiles(home, rules, int64(os.Getuid()))
+	for _, d := range []string{filepath.Dir(file), filepath.Join(home, ".config")} {
+		k, _ := fileKey(d)
+		if sel.anc[k] != 1|dirBit {
+			t.Errorf("%s: valore %#x, atteso %#x", d, sel.anc[k], 1|dirBit)
+		}
+	}
+	if k, _ := fileKey(home); sel.anc[k] != 0 {
+		t.Error("la home non va protetta")
+	}
+}
+
+func TestGuardMapKeepsStrictestRule(t *testing.T) {
+	rules := []config.Rule{{Mode: "audit"}, {Mode: "enforce"}, {}}
+	got := guardMap(map[key]uint32{{Ino: 7, Extra: 1}: 1, {Ino: 7, Extra: 2}: 1, {Ino: 7, Extra: 3}: 1}, rules)
+	if len(got) != 1 || got[key{Ino: 7}] != 2 {
+		t.Errorf("mappa: %v", got)
+	}
+}

@@ -33,6 +33,7 @@ type CorePrograms struct {
 	ZtFileUnlink   *ebpf.Program `ebpf:"zt_file_unlink"`
 	ZtPathTruncate *ebpf.Program `ebpf:"zt_path_truncate"`
 	ZtInodeLink    *ebpf.Program `ebpf:"zt_inode_link"`
+	ZtMmapFile     *ebpf.Program `ebpf:"zt_mmap_file"`
 }
 
 type coreObjects struct {
@@ -140,7 +141,7 @@ func loadCore() (*Objects, error) {
 
 // LSMPrograms: gli hook LSM da agganciare, nell'ordine; include file_truncate se caricato.
 func (o *Objects) LSMPrograms() []*ebpf.Program {
-	progs := []*ebpf.Program{o.ZtFileOpen, o.ZtFileUnlink, o.ZtFileRename, o.ZtPathTruncate, o.ZtInodeLink}
+	progs := []*ebpf.Program{o.ZtFileOpen, o.ZtFileUnlink, o.ZtFileRename, o.ZtPathTruncate, o.ZtInodeLink, o.ZtMmapFile}
 	if o.ZtFileTruncate != nil {
 		progs = append(progs, o.ZtFileTruncate)
 	}
@@ -155,7 +156,7 @@ func (o *Objects) Close() error {
 			first = err
 		}
 	}
-	for _, p := range []*ebpf.Program{o.XdpShield, o.ZtFileOpen, o.ZtFileRename, o.ZtFileUnlink, o.ZtPathTruncate, o.ZtInodeLink, o.ZtFileTruncate, o.ZtSocketConnect} {
+	for _, p := range []*ebpf.Program{o.XdpShield, o.ZtFileOpen, o.ZtFileRename, o.ZtFileUnlink, o.ZtPathTruncate, o.ZtInodeLink, o.ZtMmapFile, o.ZtFileTruncate, o.ZtSocketConnect} {
 		if p != nil {
 			keep(p.Close())
 		}

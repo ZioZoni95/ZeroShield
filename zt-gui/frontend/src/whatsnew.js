@@ -5,6 +5,13 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.39': {
+        title: 'Novità della versione 0.0.39',
+        items: [
+            ['Chiusi due modi di aggirare la protezione', 'Non basta più rinominare la cartella dei segreti, né far caricare codice proprio a un programma autorizzato.'],
+        ],
+        note: 'In Blocca controlla gli Eventi nei primi giorni: un programma autorizzato che carica librerie dalla tua home verrà fermato.',
+    },
     '0.0.38': {
         title: 'Novità della versione 0.0.38',
         items: [
