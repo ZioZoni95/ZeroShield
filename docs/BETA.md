@@ -6,9 +6,9 @@ La versione resta **alpha** (nessun tag `beta`) finché i bloccanti non sono chi
 ## Bloccanti
 
 - [x] `scripts/collaudo_hooks.sh` tutto verde (2026-12-01), con e senza `deny_write`
-- [ ] «Annulla hardening» provato dal vivo
+- [x] «Annulla hardening» provato dal vivo (2026-12-01; il salvataggio dello stato di partenza non ancora)
 - [ ] Installazione da zero, aggiornamento e disinstallazione su un secondo PC o VM usa e getta
-- [ ] Ritorno in «Solo osserva» provato con GUI chiusa o demone in errore
+- [x] Via d'uscita senza GUI (2026-12-01): audit da terminale, arresto e riavvio del demone. Non provato con un demone che non parte
 - [ ] Due o tre settimane in enforce senza riavvii anomali né falsi blocchi, sospensione compresa
 
 ## Prova di un'altra persona

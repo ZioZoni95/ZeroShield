@@ -94,7 +94,7 @@ GUI è quello del binario in uso; le build locali sono `<VERSION>~dev+<commit>`.
 | Icona nella barra (`zt-tray`, servizio utente) | 🟢 provata su un PC | registrata in GNOME, colori per stato, riavvio dopo `apt install` dal `.deb` (visto un caso di icona invisibile dopo due riavvii ravvicinati: ora si reimposta ogni 30 s) |
 | Revisione del codice (statica, 2026-11-05) | 🟡 4 punti, 3 corretti | frammenti XDP (ZS-001), firma polkit (ZS-004), finestra di rescan (ZS-003) corretti con test; `deny_write` era un malinteso sui testi. Nessun test avversario né runtime |
 | Pacchetto `.deb` | ✅ costruito, installato e rimosso | CI e prove locali |
-| `harden_system.sh` (profilo `home`) | ✅ **sistema reale** | applicato il 2026-11-25/26: internet, DNS, Docker e VPN PPTP ok (la PPTP era bloccata fino alla 0.0.32). `--undo` non ancora eseguito dal vivo |
+| `harden_system.sh` (profilo `home`) | ✅ **sistema reale** | applicato il 2026-11-25/26: internet, DNS, Docker e VPN PPTP ok (la PPTP era bloccata fino alla 0.0.32). `--undo` eseguito il 2026-12-01 (senza stato di partenza salvato) |
 | Kill-switch VPN, auto-VPN, helper Proton, `harden_system.sh` negli altri profili, `configure_service.sh` | 🟡 solo in namespace o con comandi finti | mai su una rete, un sistema o un `.deb` installato veri |
 | `setup_fido2.sh`, unit systemd | ⚠️ solo sintassi | `shellcheck`, `systemd-analyze verify` |
 
