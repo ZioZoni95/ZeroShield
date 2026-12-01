@@ -208,11 +208,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			return m, fetchStatus
 		case "R":
-			// Rescan via canale privilegiato: da utente chiede auth polkit
-			// (dialogo di sistema) o spiega il diniego. Mai silenzioso.
+			// Rescan sul canale root: da utente il socket non si apre e si dice perche'.
 			return m, func() tea.Msg {
 				if _, err := priv.Call("rescan", nil); err != nil {
-					return flashMsg{txt: "rescan: " + err.Error()}
+					return flashMsg{txt: "rescan: serve root (sudo zt-shield ctl rescan): " + err.Error()}
 				}
 				return flashMsg{txt: "rescan accodato"}
 			}

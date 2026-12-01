@@ -5,9 +5,8 @@
 //
 // Oggi pkg/ipc e' sola lettura per chiunque. Questo canale e' l'opposto:
 // socket root-only (0600) + verifica peer-cred (SO_PEERCRED): solo uid 0
-// esegue azioni. Le UI girano da utente e NON passano di qui finche' non
-// arriva polkit (prossimo passo): il canale esiste per CLI root e servizio,
-// con protocollo stabile per tutti i client futuri (TUI/GUI/CLI identici).
+// esegue azioni. Il canale serve alla CLI root (`zt-shield ctl`); le UI girano
+// da utente e per le azioni privilegiate usano pkexec.
 //
 // Protocollo: una riga JSON {"action":"...","args":{...}} -> una riga JSON
 // {"ok":bool,"data":...,"error":"..."}.

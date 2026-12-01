@@ -186,8 +186,8 @@ func BuildModel(cfgText, home string) Model {
 			m.Features.CanaryCandidates = append(m.Features.CanaryCandidates, d)
 		}
 	}
-	m.ManualRules = ManualExtraRules(cfgText)
-	m.ManualInterface = ManualInterface(cfgText)
+	m.ManualRules = ManualKey(cfgText, "extra_rules")
+	m.ManualInterface = ManualKey(cfgText, "interface")
 	m.BaseInterface = cfg.Interface
 	byName := map[string]config.Rule{}
 	for _, r := range cfg.AllRules() {

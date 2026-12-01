@@ -30,7 +30,7 @@ func (s *Server) accept() {
 // non falsificabili: li dice il kernel, non il client).
 func (s *Server) serve(conn net.Conn) {
 	defer conn.Close()
-	uid, pid := peerCred(conn)
+	uid := peerUID(conn)
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	w := bufio.NewWriter(conn)
@@ -45,10 +45,9 @@ func (s *Server) serve(conn net.Conn) {
 			s.mu.Unlock()
 			if fn == nil {
 				resp = Response{Error: "azione sconosciuta: " + req.Action}
-			} else if err := authorize(uid, pid); err != nil {
-				// Root passa diretto; utente via polkit; senza dbus/policy:
-				// negato esplicito, mai silenzio.
-				resp = Response{Error: err.Error()}
+			} else if uid != 0 {
+				// Diniego esplicito, mai silenzio. Le UI passano da pkexec, non da qui.
+				resp = Response{Error: "permesso negato: serve root"}
 			} else if data, err := fn(uid, req.Args); err != nil {
 				resp = Response{Error: err.Error()}
 			} else {
@@ -66,26 +65,23 @@ func (s *Server) serve(conn net.Conn) {
 	}
 }
 
-// peerCred legge uid+pid dal socket Unix (Linux SO_PEERCRED).
-// 0xFFFFFFFF = non verificabile: authorize nega comunque i non-root.
-func peerCred(conn net.Conn) (uint32, uint32) {
+// peerUID legge l'uid del peer dal socket (SO_PEERCRED: lo dice il kernel, non il client).
+// 0xFFFFFFFF = non verificabile, quindi negato.
+func peerUID(conn net.Conn) uint32 {
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
-		return 0xFFFFFFFF, 0
+		return 0xFFFFFFFF
 	}
 	f, err := uc.File()
 	if err != nil {
-		return 0xFFFFFFFF, 0
+		return 0xFFFFFFFF
 	}
 	defer f.Close()
 	cred, err := unix.GetsockoptUcred(int(f.Fd()), unix.SOL_SOCKET, unix.SO_PEERCRED)
 	if err != nil {
-		return 0xFFFFFFFF, 0
+		return 0xFFFFFFFF
 	}
-	if cred.Pid < 0 {
-		return cred.Uid, 0
-	}
-	return cred.Uid, uint32(cred.Pid)
+	return cred.Uid
 }
 
 // Call invia un'azione e attende la risposta. Client condiviso per CLI/TUI/GUI:
