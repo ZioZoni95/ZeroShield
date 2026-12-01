@@ -82,7 +82,7 @@ func (a *App) run() {
 		var last time.Time
 		suppressed := 0
 		notify := func(ev ipc.WireEvent) {
-			if ev.Action != "blocked" {
+			if ev.Replay || ev.Action != "blocked" {
 				return
 			}
 			now := time.Now()
@@ -126,6 +126,9 @@ func (a *App) run() {
 		for {
 			err := ipc.SubscribeCanary(ctx, func(al ipc.CanaryAlert) {
 				runtime.EventsEmit(a.ctx, "shield:canary", al)
+				if al.Replay {
+					return
+				}
 				title := "ZeroShield — esca canary toccata"
 				if al.Action != "killed" {
 					title += " (audit)"

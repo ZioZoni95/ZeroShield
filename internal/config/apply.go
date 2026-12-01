@@ -15,6 +15,9 @@ import (
 // passati per errore (o apposta) a un comando che gira da root.
 const maxConfigBytes = 256 << 10
 
+// maxBackups: copie di sicurezza tenute accanto al config.
+const maxBackups = 10
+
 // Install sostituisce dst con il contenuto di src dopo averlo validato con lo stesso parser
 // del demone, e lascia una copia di sicurezza accanto a dst. Pensato per girare da root
 // (`zt-shield config-apply`), chiamato dalla GUI via pkexec con un file scritto dall'utente:
@@ -71,6 +74,12 @@ func Install(src, dst string, now time.Time) (string, error) {
 		backup = fmt.Sprintf("%s.bak-%s", dst, now.Format("20060102-150405"))
 		if err := os.WriteFile(backup, old, 0o600); err != nil {
 			return "", fmt.Errorf("backup: %w", err)
+		}
+		// I nomi hanno la data: l'ordine alfabetico e' quello di eta'.
+		if all, err := filepath.Glob(dst + ".bak-*"); err == nil && len(all) > maxBackups {
+			for _, p := range all[:len(all)-maxBackups] {
+				_ = os.Remove(p)
+			}
 		}
 	}
 	tmp, err := os.CreateTemp(dir, ".shield-new-")

@@ -94,3 +94,20 @@ func TestRealSysfsDoesNotPanic(t *testing.T) {
 		}
 	}
 }
+
+func TestNoEthFromSysfsType(t *testing.T) {
+	root := t.TempDir()
+	for name, typ := range map[string]string{"eth0": "1\n", "ppp0": "512\n", "tide0": "65534\n", "lo": "772\n"} {
+		if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name, "type"), []byte(typ), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, i := range List(root, func(string) bool { return true }) {
+		if want := i.Name == "ppp0" || i.Name == "tide0"; i.NoEth != want {
+			t.Errorf("%s: NoEth=%v", i.Name, i.NoEth)
+		}
+	}
+}

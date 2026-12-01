@@ -408,7 +408,7 @@ Opzioni:
 		listening, listeningTotal := listeningSnapshot()
 		var ifs []ipc.IfaceInfo
 		for _, i := range netif.List(netif.Sys, netif.Up) {
-			ifs = append(ifs, ipc.IfaceInfo{Name: i.Name, Kind: i.Kind, Up: i.Up, Covered: slices.Contains(xm.Names(), i.Name)})
+			ifs = append(ifs, ipc.IfaceInfo{Name: i.Name, Kind: i.Kind, Up: i.Up, Covered: slices.Contains(xm.Names(), i.Name), NoEth: i.NoEth})
 		}
 		srv.UpdateStatus(ipc.Status{
 			Profile: cfg.Profile, Mode: cfg.Mode, Home: home,

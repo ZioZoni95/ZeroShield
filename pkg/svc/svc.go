@@ -339,10 +339,15 @@ func ReadMode() string {
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "mode:") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "mode:"))
+	return parseMode(string(data))
+}
+
+// parseMode legge solo il `mode:` di primo livello: rientrato e' quello di una singola regola.
+func parseMode(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, "mode:"); ok {
+			v, _, _ = strings.Cut(v, "#")
+			return strings.Trim(strings.TrimSpace(v), `"'`)
 		}
 	}
 	return ""

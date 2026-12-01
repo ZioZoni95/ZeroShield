@@ -154,7 +154,7 @@ func (m *Manager) Uncovered() []string {
 	defer m.mu.Unlock()
 	var out []string
 	for _, i := range m.listFn() {
-		if !i.Up || (!i.Physical() && i.Kind != netif.KindVPN) {
+		if !i.Up || i.NoEth || (!i.Physical() && i.Kind != netif.KindVPN) {
 			continue
 		}
 		if _, ok := m.cur[i.Name]; !ok {

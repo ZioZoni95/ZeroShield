@@ -71,7 +71,7 @@ reset
 check "on IPv4 riesce" '$KS on 203.0.113.7:51820 lo >/dev/null 2>&1'
 check "la tabella esiste" 'nft list table inet zt-killswitch >/dev/null 2>&1'
 check "status = attivo (rc 0)" '$KS status >/dev/null 2>&1'
-check "policy drop su output e input" '[ "$(ruleset_of | grep -c "policy drop")" -eq 2 ]'
+check "policy drop su output, forward e input" '[ "$(ruleset_of | grep -c "policy drop")" -eq 3 ]'
 check "il firewall dell’utente e’ ancora li’" 'nft list tables | grep -q userfw'
 before="$(ruleset_of)"
 check "riapplicare con gli stessi valori riesce" '$KS on 203.0.113.7:51820 lo >/dev/null 2>&1'
@@ -142,7 +142,7 @@ check "portal con interfaccia non valida rifiutato" '! $KS portal "lo;x" 10 >/de
 check "portal 6s riesce" '$KS portal lo 6 >/dev/null 2>&1'
 check "l’elemento e' nel set subito dopo" 'nft list set inet zt-killswitch portal_ifaces | grep -q "\"lo\""'
 check "apre solo web e DNS (non tutto)" 'ruleset_of | grep -q "oifname @portal_ifaces tcp dport { 80, 443 } accept"'
-check "il kill-switch resta (policy drop)" '[ "$(ruleset_of | grep -c "policy drop")" -eq 2 ]'
+check "il kill-switch resta (policy drop)" '[ "$(ruleset_of | grep -c "policy drop")" -eq 3 ]'
 sleep 8
 check "dopo la scadenza l’elemento e' sparito, senza alcun processo" '! nft list set inet zt-killswitch portal_ifaces | grep -q "\"lo\""'
 check "...e il kill-switch e' ancora attivo" 'nft list table inet zt-killswitch >/dev/null 2>&1'

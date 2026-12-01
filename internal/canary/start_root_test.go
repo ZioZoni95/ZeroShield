@@ -95,3 +95,34 @@ func TestEnforceKillRoot(t *testing.T) {
 		t.Fatalf("il figlio doveva morire per SIGKILL, invece: %v", err)
 	}
 }
+
+// Un'esca cancellata deve tornare, ed essere di nuovo sorvegliata.
+func TestRootBaitIsRecreated(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("serve root (fanotify)")
+	}
+	home := t.TempDir()
+	hits := make(chan Hit, 8)
+	w, err := Start(Options{Home: home, Dirs: []string{"d"}, Names: []string{".bait"}, BurstCount: 50, BurstSecs: 10}, func(h Hit) { hits <- h })
+	if err != nil {
+		t.Skipf("fanotify non disponibile: %v", err)
+	}
+	defer w.Close()
+	bait := filepath.Join(home, "d", ".bait")
+	if err := os.Remove(bait); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(rearmEvery + 2*time.Second)
+	for len(hits) > 0 {
+		<-hits
+	}
+	// La legge un altro processo: i tocchi del test stesso sono quelli del "demone".
+	if out, err := exec.Command("cat", bait).CombinedOutput(); err != nil {
+		t.Fatalf("esca non ricreata: %v %s", err, out)
+	}
+	select {
+	case <-hits:
+	case <-time.After(5 * time.Second):
+		t.Error("esca ricreata ma non sorvegliata")
+	}
+}

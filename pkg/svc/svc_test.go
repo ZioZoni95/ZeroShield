@@ -92,3 +92,10 @@ func TestPreflightChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestParseModeIgnoresPerRuleMode(t *testing.T) {
+	cfg := "extra_rules:\n  - name: a\n    mode: enforce\nmode: audit # globale\n"
+	if got := parseMode(cfg); got != "audit" {
+		t.Errorf("mode = %q, atteso audit", got)
+	}
+}
