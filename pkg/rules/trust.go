@@ -10,7 +10,9 @@ package rules
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -69,6 +71,21 @@ var genericTools = map[string]bool{
 	"gzip": true, "bzip2": true, "xz": true, "zip": true, "7z": true,
 }
 
+// multicall: un solo file con molti nomi (coreutils in Rust, busybox). L'identita' e' l'inode,
+// quindi autorizzarne un nome qualunque autorizza anche cat, cp, rm...
+var multicall = []string{"/usr/bin/coreutils", "/usr/bin/busybox", "/bin/busybox"}
+
+func sameAsAny(path string, others []string) bool {
+	st, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(others, func(o string) bool {
+		ost, err := os.Stat(o)
+		return err == nil && os.SameFile(st, ost)
+	})
+}
+
 // Verdict dice se ha senso proporre di autorizzare exe; why spiega il no. Giudica solo il
 // tipo di programma: che il demone lo accetti davvero lo dice Trusted.
 func Verdict(exe string) (ok bool, why string) {
@@ -83,7 +100,11 @@ func Verdict(exe string) (ok bool, why string) {
 	if !underSystem {
 		return false, "fuori dai percorsi di sistema (classico bypass per rename/copia)"
 	}
-	name := filepath.Base(exe)
+	if sameAsAny(exe, multicall) {
+		return false, "programma «multicall» (coreutils, busybox): autorizzarne uno autorizza anche cat, cp, rm"
+	}
+	// Ubuntu con coreutils in Rust tiene gli originali GNU come gnucat, gnumv, gnucp...
+	name := strings.TrimPrefix(filepath.Base(exe), "gnu")
 	if interpreterNames[name] {
 		return false, "shell/interprete: autorizzarlo autorizza qualunque script"
 	}

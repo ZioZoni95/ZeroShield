@@ -5,6 +5,12 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.35': {
+        title: 'Novità della versione 0.0.35',
+        items: [
+            ['Programmi generici rifiutati meglio', 'Non si possono più autorizzare i comandi di base che, con un altro nome, avrebbero lasciato leggere i segreti a chiunque.'],
+        ],
+    },
     '0.0.34': {
         title: 'Novità della versione 0.0.34',
         items: [
