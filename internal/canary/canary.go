@@ -139,6 +139,10 @@ func (d *Detector) Record(pid int, exe, path string, kind Kind, enforce bool, no
 	if now.Sub(d.cooldown[pid]) < d.window {
 		return VerdictIgnore // un allarme per finestra basta, niente spam
 	}
+	// Senza pulizia le due mappe tengono per sempre ogni PID visto.
+	if len(d.hits)+len(d.cooldown) > maxTracked {
+		d.prune(now)
+	}
 	h := d.hits[pid]
 	// Tieni solo la finestra: slice senza riallocazioni selvagge.
 	kept := h[:0]
@@ -155,6 +159,21 @@ func (d *Detector) Record(pid int, exe, path string, kind Kind, enforce bool, no
 		return VerdictAlert
 	}
 	return VerdictIgnore
+}
+
+const maxTracked = 1024
+
+func (d *Detector) prune(now time.Time) {
+	for pid, h := range d.hits {
+		if now.Sub(h[len(h)-1]) >= d.window {
+			delete(d.hits, pid)
+		}
+	}
+	for pid, t := range d.cooldown {
+		if now.Sub(t) >= d.window {
+			delete(d.cooldown, pid)
+		}
+	}
 }
 
 // Owner: utente a cui assegnare cartelle ed esche create dal demone. Il demone gira
@@ -185,6 +204,80 @@ func mkdirAllOwned(dir string, perm os.FileMode, o *Owner) error {
 	return nil
 }
 
+// checkInHome: una cartella scritta sotto la home che, risolti i collegamenti, finisce in una directory di altri
+// (es. ~/Documents -> /etc) farebbe creare al demone root file intestati all'utente dentro cartelle di sistema.
+// shortcut: controllo prima dell'uso, non atomico; per chiuderlo servirebbe openat2(RESOLVE_NO_SYMLINKS).
+func checkInHome(home, dir string, o *Owner) error {
+	if o == nil || !strings.HasPrefix(filepath.Clean(dir)+"/", filepath.Clean(home)+"/") {
+		return nil // percorso assoluto scelto dall'amministratore
+	}
+	for cur := filepath.Clean(dir); ; cur = filepath.Dir(cur) {
+		fi, err := os.Stat(cur)
+		if os.IsNotExist(err) && cur != filepath.Dir(cur) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("canary %s: %w", cur, err)
+		}
+		if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != o.UID {
+			return fmt.Errorf("canary %s: non e' una cartella dell'utente protetto (collegamento verso il sistema?)", cur)
+		}
+		return nil
+	}
+}
+
+// inodes: l'identita' attuale di ogni esca (0 = non c'e').
+func inodes(paths []string) map[string]uint64 {
+	m := make(map[string]uint64, len(paths))
+	for _, p := range paths {
+		m[p] = 0
+		if fi, err := os.Lstat(p); err == nil {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+				m[p] = st.Ino
+			}
+		}
+	}
+	return m
+}
+
+// rearm: un'esca cancellata, rinominata o sostituita perde il mark fanotify (che segue l'inode) e smetterebbe di
+// essere sorvegliata in silenzio. Si ricrea se manca e si rimette il mark.
+func (w *Watcher) rearm(o Options, paths []string, mark func(string) error) {
+	defer w.wg.Done()
+	known := inodes(paths)
+	tick := time.NewTicker(rearmEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-w.done:
+			return
+		case <-tick.C:
+		}
+		now := inodes(paths)
+		var changed []string
+		for _, p := range paths {
+			if now[p] == 0 || now[p] != known[p] {
+				changed = append(changed, p)
+			}
+		}
+		if len(changed) == 0 {
+			continue
+		}
+		log.Printf("⚠️ canary: esche cancellate o sostituite, le ripristino: %v", changed)
+		if _, err := DeployCanaries(o.Home, o.Dirs, o.Names, o.Owner); err != nil {
+			log.Printf("⚠️ canary: ripristino non riuscito: %v", err)
+		}
+		for _, p := range changed {
+			if err := mark(p); err != nil {
+				log.Printf("⚠️ canary: %s non sorvegliata: %v", p, err)
+			}
+		}
+		known = inodes(paths)
+	}
+}
+
+const rearmEvery = 5 * time.Second
+
 // DeployCanaries crea dir ed esche mancanti (4KB casuali, 0644 come file normali).
 // Mai sovrascritte: un'esca esistente potrebbe essere un tuo file vero.
 // Le esche si scrivono con O_EXCL|O_NOFOLLOW: se qualcuno ha piazzato un symlink con
@@ -195,6 +288,9 @@ func DeployCanaries(home string, dirs, names []string, owner *Owner) ([]string, 
 		d := dir
 		if !filepath.IsAbs(d) {
 			d = filepath.Join(home, d)
+		}
+		if err := checkInHome(home, d, owner); err != nil {
+			return out, err
 		}
 		if err := mkdirAllOwned(d, 0o755, owner); err != nil {
 			return out, fmt.Errorf("canary mkdir %s: %w", d, err)
@@ -250,6 +346,7 @@ type Watcher struct {
 	// riprodotto con test ripetuti su kernel reale. Ora i loop aspettano in poll()
 	// anche sul pipe di stop, escono, e solo dopo gli fd vengono chiusi.
 	stopR, stopW int
+	done         chan struct{}
 	wg           sync.WaitGroup
 	closeOnce    sync.Once
 }
@@ -336,7 +433,7 @@ func Start(o Options, onHit func(Hit)) (*Watcher, error) {
 		return nil, fmt.Errorf("pipe: %w", err)
 	}
 	w := &Watcher{baits: baits, dirs: dfd, det: NewDetector(o.BurstCount, o.BurstSecs, o.ExcludeExe, paths),
-		stopR: pipe[0], stopW: pipe[1]}
+		stopR: pipe[0], stopW: pipe[1], done: make(chan struct{})}
 	w.det.SetAllowExe(allow)
 	// Dir: conta massa sui figli. OPEN escluso qui (troppo rumore: ogni ls).
 	for _, dir := range dirs {
@@ -351,14 +448,18 @@ func Start(o Options, onHit func(Hit)) (*Watcher, error) {
 		}
 	}
 	// Esche: trip diretto su open/write/close (path noto via fd evento).
-	for _, p := range paths {
+	markBait := func(p string) error {
 		mask := uint64(unix.FAN_OPEN | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE)
-		if err := unix.FanotifyMark(baits, unix.FAN_MARK_ADD, mask, unix.AT_FDCWD, p); err != nil {
+		return unix.FanotifyMark(baits, unix.FAN_MARK_ADD|unix.FAN_MARK_DONT_FOLLOW, mask, unix.AT_FDCWD, p)
+	}
+	for _, p := range paths {
+		if err := markBait(p); err != nil {
 			w.Close()
 			return nil, fmt.Errorf("fanotify_mark esca %s: %w", p, err)
 		}
 	}
-	w.wg.Add(2)
+	w.wg.Add(3)
+	go w.rearm(o, paths, markBait)
 	go w.loop(baits, enforce, onHit)
 	go w.loop(dfd, enforce, onHit)
 	return w, nil
@@ -369,6 +470,7 @@ func (w *Watcher) Close() error {
 	var err error
 	w.closeOnce.Do(func() {
 		_, _ = unix.Write(w.stopW, []byte{1})
+		close(w.done)
 		w.wg.Wait()
 		for _, fd := range []int{w.baits, w.dirs, w.stopR, w.stopW} {
 			if e := unix.Close(fd); e != nil && err == nil {

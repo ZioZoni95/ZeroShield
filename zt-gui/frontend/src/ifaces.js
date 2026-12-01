@@ -61,11 +61,12 @@ export function createIfaceView(d) {
     function row(i, locked) {
         const on = draft.auto ? covered().has(i.name) : draft.sel.has(i.name);
         const k = KIND[i.kind] || [i.kind, ''];
-        const state = !i.up ? '<span class="rl-b none">spenta</span>' : (covered().has(i.name) ? '<span class="rl-b ok">filtrata</span>' : '<span class="rl-b warn">non filtrata</span>');
+        const state = i.no_eth ? '<span class="rl-b none">non filtrabile</span>' : !i.up ? '<span class="rl-b none">spenta</span>' : (covered().has(i.name) ? '<span class="rl-b ok">filtrata</span>' : '<span class="rl-b warn">non filtrata</span>');
         let hint = '';
-        if (!locked && on && !PHYSICAL.includes(i.kind)) hint = `<div class="rl-help">${esc(k[1])}.${i.kind === 'loopback' ? ' Scarta UDP 5355, 5353, 137 e 138 sulla loopback: utile per provare il Radar con pacchetti che mandi a te stesso.' : ''}</div>`;
+        if (i.no_eth) hint = '<div class="rl-help">Questa interfaccia non usa pacchetti Ethernet (VPN PPTP, tun): il filtro non li sa leggere, spuntarla non protegge.</div>';
+        if (!i.no_eth && !locked && on && !PHYSICAL.includes(i.kind)) hint = `<div class="rl-help">${esc(k[1])}.${i.kind === 'loopback' ? ' Scarta UDP 5355, 5353, 137 e 138 sulla loopback: utile per provare il Radar con pacchetti che mandi a te stesso.' : ''}</div>`;
         if (!locked && !on && i.kind === 'wifi') hint = '<div class="rl-help">Se accendi questa interfaccia senza selezionarla, la rete Wi-Fi <b>non sarà filtrata</b>.</div>';
-        return `<div class="rl-tool"><label class="if-l"><input type="checkbox" data-if="${esc(i.name)}" ${on ? 'checked' : ''} ${locked ? 'disabled' : ''}>
+        return `<div class="rl-tool"><label class="if-l"><input type="checkbox" data-if="${esc(i.name)}" ${on ? 'checked' : ''} ${locked || (i.no_eth && !on) ? 'disabled' : ''}>
           <span><b class="mono">${esc(i.name)}</b> <span class="rl-d">${esc(k[0])}${k[1] && PHYSICAL.includes(i.kind) ? ' · ' + esc(k[1]) : ''}</span></span></label>
           <div class="rl-ta">${state}</div>${hint}</div>`;
     }

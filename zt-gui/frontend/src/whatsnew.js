@@ -5,6 +5,15 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.37': {
+        title: 'Novità della versione 0.0.37',
+        items: [
+            ['Anti-ransomware più robusto', 'Se un file esca viene cancellato, ZeroShield lo rimette e torna a sorvegliarlo.'],
+            ['Niente notifiche ripetute', 'Aprendo la finestra non vieni più avvisato di nuovo di blocchi già visti.'],
+            ['Profili condivisi più sicuri', 'Un profilo importato non può più autorizzare programmi che aprirebbero i tuoi segreti a chiunque.'],
+        ],
+        note: 'Serve il demone nuovo: il servizio si riavvia con l\'aggiornamento.',
+    },
     '0.0.36': {
         title: 'Novità della versione 0.0.36',
         items: [

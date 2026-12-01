@@ -41,7 +41,7 @@ PROFILE="${PROFILE:-home}"
 if [ "$DRY_RUN" != 1 ] && [ "$(id -u)" -ne 0 ]; then
     # sudo azzera l'ambiente: gli override di test (ZT_RESOLVED_CONF, ZT_SYSCTL_FILE) e un
     # PATH con comandi finti andrebbero persi e lo script modificherebbe il sistema VERO.
-    if [ -n "${ZT_RESOLVED_CONF:-}${ZT_SYSCTL_FILE:-}${ZT_STATE_FILE:-}${ZT_UFW_CONF:-}" ]; then
+    if [ -n "${ZT_RESOLVED_CONF:-}${ZT_SYSCTL_FILE:-}${ZT_STATE_FILE:-}${ZT_UFW_CONF:-}${ZT_UFW_DEFAULTS:-}" ]; then
         echo "❌ ZT_RESOLVED_CONF/ZT_SYSCTL_FILE sono override da test e richiedono root o --dry-run: rifiuto di passare da sudo."
         exit 3
     fi
@@ -105,6 +105,13 @@ STATE_FILE="${ZT_STATE_FILE:-/etc/zt-shield/harden.state}"
 UFW_CONF="${ZT_UFW_CONF:-/etc/ufw/ufw.conf}"
 SYSCTL_PATH="${ZT_SYSCTL_FILE:-/etc/sysctl.d/99-zt-shield.conf}"
 RESOLVED_PATH="${ZT_RESOLVED_CONF:-/etc/systemd/resolved.conf}"
+UFW_DEFAULTS="${ZT_UFW_DEFAULTS:-/etc/default/ufw}"
+# ufw_policy INPUT|OUTPUT: la politica attuale nel vocabolario di `ufw default`.
+ufw_policy() {
+    case "$(sed -n "s/^DEFAULT_$1_POLICY=\"\{0,1\}\([A-Z]*\).*/\1/p" "$UFW_DEFAULTS" 2>/dev/null)" in
+        DROP) echo deny ;; ACCEPT) echo allow ;; REJECT) echo reject ;;
+    esac
+}
 state() { sed -n "s/^$1=//p" "$STATE_FILE" 2>/dev/null || true; }
 
 undo() {
@@ -115,7 +122,11 @@ undo() {
     local gw ip
     if command -v ufw >/dev/null; then
         if [ "$(state ufw)" = on ]; then
-            echo "ℹ️  ufw era già acceso prima: resta acceso, tolgo solo le regole GRE aggiunte."
+            echo "ℹ️  ufw era già acceso prima: resta acceso con le politiche di prima; tolgo le regole GRE. Le eventuali regole per SSH restano."
+            local dir
+            for dir in incoming outgoing; do
+                [ -z "$(state $dir)" ] || run ufw default "$(state $dir)" "$dir"
+            done
             while read -r gw; do
                 for ip in $({ getent ahostsv4 "$gw" || true; } | awk '{print $1}' | sort -u); do
                     run ufw delete allow proto gre from "$ip" to any || true
@@ -149,6 +160,8 @@ if [ "$DRY_RUN" != 1 ] && [ ! -e "$STATE_FILE" ] && [ ! -e "$RESOLVED_PATH.zt-ba
     mkdir -p "$(dirname "$STATE_FILE")"
     {
         if grep -q '^ENABLED=yes' "$UFW_CONF" 2>/dev/null; then echo ufw=on; else echo ufw=off; fi
+        echo "incoming=$(ufw_policy INPUT)"
+        echo "outgoing=$(ufw_policy OUTPUT)"
         if systemctl is-enabled avahi-daemon >/dev/null 2>&1; then echo avahi=on; else echo avahi=off; fi
     } > "$STATE_FILE"
 fi

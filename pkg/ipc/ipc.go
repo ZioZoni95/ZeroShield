@@ -52,7 +52,8 @@ type IfaceInfo struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"` // ethernet | usb | wifi | vpn | bridge | virtual | loopback
 	Up      bool   `json:"up"`
-	Covered bool   `json:"covered"` // il filtro XDP e' agganciato
+	Covered bool   `json:"covered"`          // il filtro XDP e' agganciato
+	NoEth   bool   `json:"no_eth,omitempty"` // senza intestazione Ethernet: il filtro non la puo' leggere
 }
 
 // ListenEntry: una porta TCP in ascolto (da internal/netstat del demone).

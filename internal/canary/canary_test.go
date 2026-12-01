@@ -198,3 +198,32 @@ func mustStat(t *testing.T, p string) *syscall.Stat_t {
 	}
 	return fi.Sys().(*syscall.Stat_t)
 }
+
+func TestDetectorForgetsOldProcesses(t *testing.T) {
+	d := NewDetector(50, 10, nil, nil)
+	start := time.Now()
+	for pid := 2; pid < 3000; pid++ {
+		d.Record(pid, "x", "/f", KindWrite, false, start.Add(time.Duration(pid)*time.Second))
+	}
+	if n := len(d.hits); n > maxTracked+1 {
+		t.Errorf("mappa non ripulita: %d voci", n)
+	}
+}
+
+// Un collegamento nella home verso una cartella non dell'utente va rifiutato prima di creare qualcosa.
+func TestDeployRefusesDirOwnedByOthers(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Symlink("/etc", filepath.Join(home, "Documents")); err != nil {
+		t.Fatal(err)
+	}
+	uid := os.Getuid()
+	if uid == 0 {
+		uid = 12345 // da root /etc e' "sua": si usa un altro utente
+	}
+	if err := checkInHome(home, filepath.Join(home, "Documents"), &Owner{UID: uid}); err == nil {
+		t.Error("collegamento verso /etc accettato")
+	}
+	if err := checkInHome(home, filepath.Join(home, "nuova", "cartella"), &Owner{UID: os.Getuid()}); err != nil {
+		t.Errorf("cartella da creare nella propria home rifiutata: %v", err)
+	}
+}

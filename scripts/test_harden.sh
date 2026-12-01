@@ -69,12 +69,12 @@ assert_stubs() {
 assert_stubs
 
 fresh() {
-    rm -f "$T/calls" "$T/sshd_port" "$T/sysctl.conf" "$T/vpn" "$T/state" "$T/ufw.conf" "$T/resolved.conf.zt-backup"
+    rm -f "$T/calls" "$T/sshd_port" "$T/sysctl.conf" "$T/vpn" "$T/state" "$T/ufw.conf" "$T/ufw.defaults" "$T/resolved.conf.zt-backup"
     printf '[Resolve]\n#LLMNR=yes\n#MulticastDNS=yes\n#DNS=\n' > "$T/resolved.conf"
 }
 harden() {
     env PATH="$T/bin:$PATH" ZT_RESOLVED_CONF="$T/resolved.conf" ZT_SYSCTL_FILE="$T/sysctl.conf" \
-        ZT_STATE_FILE="$T/state" ZT_UFW_CONF="$T/ufw.conf" \
+        ZT_STATE_FILE="$T/state" ZT_UFW_CONF="$T/ufw.conf" ZT_UFW_DEFAULTS="$T/ufw.defaults" \
         "$HERE/harden_system.sh" "$@" 2>&1
 }
 
@@ -120,6 +120,9 @@ check "il dry-run non cancella nulla" '[ -e "$T/state" ] && [ -e "$T/sysctl.conf
 fresh; echo ufw=on > "$T/state"; echo vpn.example.com > "$T/vpn"
 out="$(harden --undo --dry-run)"
 check "ufw era acceso: resta acceso, toglie le regole GRE" '! echo "$out" | grep -q "ufw disable" && echo "$out" | grep -q "ufw delete allow proto gre from 192.0.2.10"'
+fresh; printf 'ufw=on\nincoming=allow\noutgoing=allow\n' > "$T/state"
+out="$(harden --undo --dry-run)"
+check "ufw acceso: rimette le politiche di prima" 'echo "$out" | grep -q "ufw default allow incoming"'
 fresh; : > "$T/sysctl.conf"
 out="$(harden --undo --dry-run)"
 check "senza stato salvato: avvisa e spegne" 'echo "$out" | grep -q "Non so com" && echo "$out" | grep -q "ufw disable"'
@@ -146,8 +149,10 @@ else
     check "...e non duplica le chiavi" '[ "$(grep -c "^LLMNR=" "$T/resolved.conf")" -eq 1 ]'
 
     fresh; original="$(cat "$T/resolved.conf")"
+    printf 'DEFAULT_INPUT_POLICY="ACCEPT"\nDEFAULT_OUTPUT_POLICY="DROP"\n' > "$T/ufw.defaults"
     harden home >/dev/null
     check "alla prima applicazione annota lo stato di ufw" 'grep -q "^ufw=off" "$T/state"'
+    check "annota le politiche di ufw" 'grep -q "^incoming=allow" "$T/state" && grep -q "^outgoing=deny" "$T/state"'
     harden --undo >/dev/null
     check "annulla: resolved.conf come prima, niente sysctl ne' stato" '[ "$(cat "$T/resolved.conf")" = "$original" ] && [ ! -e "$T/sysctl.conf" ] && [ ! -e "$T/state" ]'
 

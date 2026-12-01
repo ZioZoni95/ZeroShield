@@ -98,6 +98,20 @@ render_ruleset() {
     done
     echo "    limit rate 5/minute log prefix \"zt-ks-drop: \""
     echo "  }"
+    # Traffico inoltrato (container, VM): senza questa catena usciva in chiaro anche con il tunnel giu'.
+    # Restano il tunnel, le reti locali dichiarate e il traffico tra i bridge dei container.
+    echo "  chain fwd { type filter hook forward priority 0; policy drop;"
+    echo "    oifname \"$tun\" accept"
+    echo "    iifname \"$tun\" accept"
+    local br
+    for br in docker0 "br-*" "virbr*" "veth*"; do
+        echo "    oifname \"$br\" accept"
+    done
+    for cidr in "$@"; do
+        echo "    $(family "${cidr%/*}") daddr $cidr accept"
+    done
+    echo "    limit rate 5/minute log prefix \"zt-ks-drop: \""
+    echo "  }"
     echo "  chain in { type filter hook input priority 0; policy drop;"
     echo "    iifname \"lo\" accept"
     echo "    iifname \"$tun\" accept"

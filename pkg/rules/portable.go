@@ -325,6 +325,11 @@ func PreviewImport(cfgText string, data []byte, o ImportOptions) (ImportResult, 
 			res.Skipped = append(res.Skipped, fmt.Sprintf("%s: %s sta nella cartella di un utente (serve la copia di root in /usr/local/bin)", where, exe))
 			return false
 		}
+		// Stesso rifiuto della GUI: un profilo senza firma non deve poter autorizzare shell o lettori generici.
+		if ok, why := Verdict(exe); !ok {
+			res.Skipped = append(res.Skipped, fmt.Sprintf("%s: %s non si può autorizzare (%s)", where, exe, why))
+			return false
+		}
 		exists, terr := probe(exe)
 		switch {
 		case exists && terr != nil:

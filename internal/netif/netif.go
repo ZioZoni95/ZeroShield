@@ -29,6 +29,16 @@ type Info struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Up   bool   `json:"up"`
+	// NoEth: i pacchetti non hanno l'intestazione Ethernet (ppp, tun): xdp_shield li leggerebbe sfalsati e
+	// lascerebbe passare tutto, quindi non vanno proposti ne' segnalati come scoperti.
+	NoEth bool `json:"no_eth,omitempty"`
+}
+
+// noEth: type di sysfs diverso da 1 (ARPHRD_ETHER) e da 772 (loopback, che ha un'intestazione fittizia).
+func noEth(sysRoot, name string) bool {
+	b, err := os.ReadFile(filepath.Join(sysRoot, name, "type"))
+	t := strings.TrimSpace(string(b))
+	return err == nil && t != "1" && t != "772"
 }
 
 // Physical: interfacce su cui ha senso proteggersi da una rete ostile (le altre sono di norma locali o gia' dentro un tunnel).
@@ -87,7 +97,7 @@ func List(sysRoot string, up func(name string) bool) []Info {
 	var out []Info
 	for _, e := range ents {
 		n := e.Name()
-		out = append(out, Info{Name: n, Kind: Classify(sysRoot, n), Up: up(n)})
+		out = append(out, Info{Name: n, Kind: Classify(sysRoot, n), Up: up(n), NoEth: noEth(sysRoot, n)})
 	}
 	rank := map[string]int{KindEthernet: 0, KindUSB: 1, KindWifi: 2, KindVPN: 3, KindBridge: 4, KindVirtual: 5, KindLoopback: 6}
 	sort.SliceStable(out, func(i, j int) bool {

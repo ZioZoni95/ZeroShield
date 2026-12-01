@@ -2,6 +2,18 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.37] — 2026-12-01
+
+Correzioni dall'audit completo del codice.
+
+- **Profilo importato**: ora rifiuta shell, interpreti, lettori generici e multicall, come la GUI.
+- **Canary**: le esche cancellate o sostituite vengono ricreate e sorvegliate di nuovo (entro 5 s); una cartella che porta a directory di altri viene rifiutata; la memoria non cresce più.
+- **GUI**: gli eventi riletti dallo storico non generano notifiche; la modalità mostrata è quella globale e non quella di una regola.
+- **XDP**: le interfacce senza Ethernet (PPTP, tun) risultano «non filtrabili» e non generano più l'avviso.
+- **Annulla hardening**: se `ufw` era già acceso rimette le politiche di prima.
+- **Kill-switch**: blocca anche il traffico inoltrato dei container (provato solo in namespace).
+- Restano le ultime 10 copie del config.
+
 ## [0.0.36] — 2026-12-01
 
 - Solo documentazione. Provati su un PC reale «Annulla hardening» e la via d'uscita da terminale (ritorno in audit, arresto e riavvio del demone). Restano per la beta il secondo PC e il periodo in enforce.
