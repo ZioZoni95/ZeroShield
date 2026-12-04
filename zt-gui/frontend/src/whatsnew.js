@@ -8,7 +8,7 @@ export const WHATS_NEW = {
     '0.0.40': {
         title: 'Novità della versione 0.0.40',
         items: [
-            ['Cosa fare davanti a un blocco', 'In Eventi, accanto a ogni blocco, un pulsante «Consenti…» ti porta dove autorizzare il programma.'],
+            ['Cosa fare davanti a un blocco', 'In Eventi, accanto a ogni blocco, «Consenti…» fa tutto: copia protetta del programma, autorizzazione e applicazione. Ti chiede solo le conferme e la password.'],
         ],
     },
     '0.0.39': {
