@@ -5,6 +5,12 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.40': {
+        title: 'Novità della versione 0.0.40',
+        items: [
+            ['Cosa fare davanti a un blocco', 'In Eventi, accanto a ogni blocco, un pulsante «Consenti…» ti porta dove autorizzare il programma.'],
+        ],
+    },
     '0.0.39': {
         title: 'Novità della versione 0.0.39',
         items: [

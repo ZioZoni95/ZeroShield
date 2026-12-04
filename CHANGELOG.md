@@ -2,6 +2,10 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.40] — 2026-12-04
+
+- **Eventi**: ogni blocco spiega il perché («non è un programma di root») e ha il pulsante «Consenti…», che apre Regole sulla lista dei programmi visti (Autorizza / Rendi affidabile).
+
 ## [0.0.39] — 2026-12-01
 
 Sicurezza, dai due punti più gravi dell'audit. **Verificatore del kernel passato in CI; comportamento non ancora collaudato dal vivo.**

@@ -186,6 +186,13 @@ await page.waitForTimeout(100);
 const injected = await page.evaluate(() => ({ img: document.querySelectorAll('#ev-body img').length, script: document.querySelectorAll('#ev-body script').length, pwned: !!window.__pwned }));
 check('comm/exe con HTML non vengono interpretati', injected.img === 0 && injected.script === 0 && !injected.pwned, JSON.stringify(injected));
 
+// Un blocco suggerisce cosa fare: «Consenti…» porta alla pagina Regole.
+check('evento bloccato: c\'e il suggerimento «Consenti…»', await page.locator('#ev-body [data-allow]').count() > 0);
+await page.locator('#ev-body [data-allow]').first().click();
+await page.waitForTimeout(150);
+check('«Consenti…» apre la pagina Regole', await page.locator('#sidebar button[data-view="rules"].active').count() === 1);
+await page.click('#sidebar button[data-view="events"]');
+
 // --- contatori di Stato: un nuovo render non deve farli ripartire da 0
 // (trovato lanciando l'app vera: con eventi in arrivo ogni pochi secondi mostravano 0).
 await page.click('#sidebar button[data-view="status"]');

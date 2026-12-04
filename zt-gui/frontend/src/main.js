@@ -609,7 +609,11 @@ function evProgCell(e, extra) {
     const name = e.comm || e.kind || '';
     const path = e.canary ? `${e.exe || ''} ${e.path || ''}`.trim() : (e.exe || '(uscito)');
     const dest = e.action === 'egress' ? ` → <b>${esc(e.dest || '')}</b>` : '';
-    return `<div class="ev-prog"><b>${esc(name)}</b>${extra || ''}</div><div class="ev-path mono">${esc(path)}${dest}</div>`;
+    // Come un antivirus: un blocco non e' solo una riga, dice cosa fare. «Consenti…» apre Regole,
+    // dove la lista dei programmi visti ha gia' Autorizza / Rendi affidabile (copia in /usr/local/bin).
+    const hint = e.action === 'blocked' && !e.canary && e.exe
+        ? `<div class="ev-hint">Bloccato perché non è un programma di root. Se è tuo e lo vuoi usare: <button class="linklike" data-allow="1">Consenti…</button></div>` : '';
+    return `<div class="ev-prog"><b>${esc(name)}</b>${extra || ''}</div><div class="ev-path mono">${esc(path)}${dest}</div>${hint}`;
 }
 
 function eventsTableHTML(pool) {
@@ -711,6 +715,9 @@ function wireEventsBar() {
 
 // I link "regola" stanno nella tabella, che si ricostruisce a ogni aggiornamento.
 function wireEventLinks() {
+    document.querySelectorAll('#ev-body .linklike[data-allow]').forEach(l => {
+        l.onclick = () => { go('rules'); setTimeout(() => { const el = document.getElementById('rl-seen'); if (el) el.scrollIntoView({block: 'start'}); }, 200); };
+    });
     document.querySelectorAll('#ev-body .linklike[data-rule]').forEach(l => {
         l.onclick = () => { evSearch = l.dataset.rule; evType = 'all'; render(); };
     });
