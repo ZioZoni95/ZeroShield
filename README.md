@@ -273,6 +273,7 @@ sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto i
 | `block_poisoning` | `true` | drop LLMNR/mDNS/NBT-NS in ingresso |
 | `block_subnets` | — | CIDR IPv4 da scartare in XDP |
 | `rules` / `extra_rules` | dal profilo | `name`, `paths` (relativi alla home o assoluti, glob, directory ricorsive), `allow` (nomi o percorsi assoluti, mai vuota), `deny_write`, `mode` (`audit`/`enforce`, vuoto = modalità globale). Massimo 255 regole |
+| `allow_dirs` | — | **a mano, non dalla GUI**: `regola: [cartelle]` dentro la home. Ogni eseguibile dell'utente in quella cartella (fino a 2 livelli) è autorizzato per quella regola, anche dopo una ricompilazione (serve per i progetti che compili di continuo). **Più debole** di un binario di root: un programma ostile con i tuoi permessi che scrive lì dentro passa. Esempio: `allow_dirs: {cloud-creds: [/home/tu/Projects/app]}` |
 | `allow_extra` / `remove_allow` / `disable_rules` / `enable_groups` / `rule_modes` | — | ritocchi alle regole del profilo senza riscriverle: binari in più (**solo percorsi assoluti**) o tolti, regole da togliere, gruppi da aggiungere (`ssh`·`cloud`·`tokens`·`gpg`·`browsers`), modalità `audit`/`enforce` per singola regola. Li gestisce la GUI (anche `extra_rules` per le protezioni personali) |
 | `canary.*` | spento | `enabled`, `dirs`, `names`, `burst_count`, `burst_secs`, `exclude_exe`, `allow_exe` |
 | `vpn.*` | spento | `enabled`, `endpoint` (IP:porta, mai un nome host), `tunnel`, `block_dhcp`, `allow_lan` |

@@ -181,6 +181,8 @@ func (m *Manager) Sync() (protected, allowed int) {
 	// Stato desiderato, calcolato da zero a ogni sync. Non un delta: piu' semplice
 	// da ragionare e il costo e' dominato dai walk su filesystem, non dalle Put.
 	wantExes := map[key]uint32{}
+	dirExes := map[key]bool{} // binari fidati per cartella: fuori dall'hook delle librerie (sono dell'utente)
+	var trustDirs []string
 	owner := homeOwner(m.home)
 
 	sel := selectFiles(m.home, m.rules, owner)
@@ -218,6 +220,21 @@ func (m *Manager) Sync() (protected, allowed int) {
 			if k, ok := fileKey(exe); ok {
 				k.Extra = id
 				wantExes[k] = 1
+			}
+		}
+	}
+
+	for i, r := range m.rules {
+		for _, d := range r.AllowDirs {
+			keys, ok := m.dirExecutables(d, owner)
+			if !ok {
+				continue
+			}
+			trustDirs = append(trustDirs, d)
+			for _, k := range keys {
+				k.Extra = uint32(i + 1)
+				wantExes[k] = 1
+				dirExes[key{Ino: k.Ino, Dev: k.Dev}] = true
 			}
 		}
 	}
@@ -266,7 +283,13 @@ func (m *Manager) Sync() (protected, allowed int) {
 	failFiles := m.reconcile(m.protected, wantFiles)
 	failExes := m.reconcile(m.allowed, wantExes)
 	if m.guarded != nil {
-		failExes += m.reconcile(m.guarded, guardMap(wantExes, m.rules))
+		rootExes := map[key]uint32{}
+		for k, v := range wantExes {
+			if !dirExes[key{Ino: k.Ino, Dev: k.Dev}] {
+				rootExes[k] = v
+			}
+		}
+		failExes += m.reconcile(m.guarded, guardMap(rootExes, m.rules))
 	}
 	if failFiles+failExes > 0 {
 		// Un errore di scrittura non deve passare per «protezione attiva»: i conteggi restituiti sono
@@ -274,7 +297,7 @@ func (m *Manager) Sync() (protected, allowed int) {
 		log.Printf("⚠️ mappe eBPF incomplete: %d file protetti e %d binari autorizzati NON scritti: la protezione e' parziale", failFiles, failExes)
 	}
 	if m.watcher != nil {
-		m.watcher.Set(sel.dirs)
+		m.watcher.Set(append(sel.dirs, trustDirs...)) // una nuova build in una cartella fidata fa ripartire il rescan
 	}
 	return len(wantFiles) - dirs - failFiles, len(wantExes) - failExes
 }

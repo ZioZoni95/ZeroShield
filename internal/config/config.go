@@ -45,9 +45,12 @@ const (
 // leggere ".kube/config". Serve a contenere i danni se un tool viene compilato
 // con un bug o con una dipendenza malevola.
 type Rule struct {
-	Name      string   `yaml:"name"`
-	Paths     []string `yaml:"paths"`      // relativi alla home, oppure assoluti; glob ammessi; le directory sono ricorsive
-	Allow     []string `yaml:"allow"`      // nomi (risolti via PATH) o percorsi assoluti di binari
+	Name  string   `yaml:"name"`
+	Paths []string `yaml:"paths"` // relativi alla home, oppure assoluti; glob ammessi; le directory sono ricorsive
+	Allow []string `yaml:"allow"` // nomi (risolti via PATH) o percorsi assoluti di binari
+	// AllowDirs: cartelle della home dove ogni eseguibile dell'utente e' autorizzato (progetti che si ricompilano:
+	// l'inode cambia a ogni build). Piu' debole di Allow: chi scrive li' dentro con i permessi dell'utente passa.
+	AllowDirs []string `yaml:"allow_dirs"`
 	DenyWrite bool     `yaml:"deny_write"` // se true, anche la scrittura richiede un programma autorizzato (default false: chiunque puo' scrivere; i programmi autorizzati scrivono sempre)
 	// Mode: modalita' di QUESTA regola (audit|enforce). Vuoto = quella globale. Permette di mettere in
 	// enforce prima le chiavi SSH e lasciare il resto in audit, invece di tutto o niente.
@@ -154,6 +157,7 @@ type Config struct {
 	ExtraRules     []Rule   `yaml:"extra_rules"` // si aggiunge a quelle del profilo
 	// Ritocchi alle regole del profilo senza riscriverle (li gestisce la GUI, ma valgono anche a mano):
 	AllowExtra    map[string][]string `yaml:"allow_extra"`   // regola -> percorsi ASSOLUTI di binari da aggiungere ad allow
+	AllowDirs     map[string][]string `yaml:"allow_dirs"`    // regola -> cartelle della home dove gli eseguibili dell'utente sono autorizzati (a mano, non dalla GUI)
 	DisableRules  []string            `yaml:"disable_rules"` // nomi di regole da togliere
 	EnableGroups  []string            `yaml:"enable_groups"` // gruppi predefiniti da aggiungere (ssh|cloud|tokens|gpg|browsers)
 	RemoveAllow   map[string][]string `yaml:"remove_allow"`  // regola -> programmi da togliere da allow (nome o percorso)
@@ -427,6 +431,18 @@ func (c *Config) applyOverrides() error {
 			if !slices.Contains(r.Allow, e) {
 				r.Allow = append(r.Allow, e)
 			}
+		}
+	}
+	for name, dirs := range c.AllowDirs {
+		r := find(name)
+		if r == nil {
+			return fmt.Errorf("allow_dirs: regola %q inesistente", name)
+		}
+		for _, d := range dirs {
+			if !filepath.IsAbs(d) || filepath.Clean(d) != d || strings.ContainsAny(d, "*?[") {
+				return fmt.Errorf("allow_dirs[%s]: %q deve essere un percorso assoluto pulito, senza glob", name, d)
+			}
+			r.AllowDirs = append(r.AllowDirs, d)
 		}
 	}
 	for name, exes := range c.RemoveAllow {
