@@ -246,3 +246,21 @@ func TestSSHGroupAllowsGnomeKeyPrograms(t *testing.T) {
 		}
 	}
 }
+
+func TestAllowDirsAddsToRuleAndRejectsBad(t *testing.T) {
+	c, err := loadText(t, "profile: home\nallow_dirs:\n  cloud-creds:\n    - /home/u/Projects/app\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ruleByName(c, "cloud-creds"); r == nil || !slices.Contains(r.AllowDirs, "/home/u/Projects/app") {
+		t.Fatalf("allow_dirs non applicato: %+v", r)
+	}
+	for _, bad := range []string{"Projects/app", "/home/u/Projects/*", "/home/u/../x"} {
+		if _, err := loadText(t, "profile: home\nallow_dirs:\n  cloud-creds:\n    - "+bad+"\n"); err == nil {
+			t.Errorf("%q doveva essere rifiutato", bad)
+		}
+	}
+	if _, err := loadText(t, "profile: home\nallow_dirs:\n  nonesiste:\n    - /home/u/x\n"); err == nil {
+		t.Error("regola inesistente doveva essere rifiutata")
+	}
+}

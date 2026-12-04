@@ -719,8 +719,21 @@ export function createRulesView(d) {
         $('wz-file').focus();
     }
 
+    // «Consenti» dagli Eventi: copia protetta se serve, autorizza e applica, nello stesso passaggio.
+    async function allowNow(exe, rule) {
+        if (!model || model.error || !draft) { model = await api.RulesModel(); draft = draftFrom(model.choice); }
+        if (dirty()) { toast('In Regole hai modifiche non applicate: applicale o annullale, poi riprova.', true); goto('rules'); return; }
+        exe = String(exe).replace(/ \(deleted\)$/, '');
+        if (!groupByName(rule)) { toast('La protezione «' + rule + '» non si modifica da qui.', true); return; }
+        let p = await api.CheckProgram(exe);
+        if (!p.ok && !p.alt && !p.fix) { toast(p.why || p.trust_err || 'Programma non autorizzabile.', true); return; }
+        if (!p.ok && !p.alt) { p = await trust(exe); if (!p || !p.ok) return; }
+        authorize([rule], p);
+        await apply();
+    }
+
     return {
-        render,
+        render, allowNow,
         // Per i test e per tornare alla vista: forza una nuova lettura del modello.
         reload() { model = null; render(true); },
         isDirty: dirty,

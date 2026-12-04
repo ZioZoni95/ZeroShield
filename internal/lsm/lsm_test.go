@@ -381,3 +381,33 @@ func TestGuardMapKeepsStrictestRule(t *testing.T) {
 		t.Errorf("mappa: %v", got)
 	}
 }
+
+func TestDirExecutables(t *testing.T) {
+	home := t.TempDir()
+	proj := filepath.Join(home, "proj")
+	os.MkdirAll(filepath.Join(proj, "bin"), 0o755)
+	os.MkdirAll(filepath.Join(proj, "a", "b"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".git"), 0o755)
+	mk := func(rel string, mode os.FileMode) {
+		if err := os.WriteFile(filepath.Join(proj, rel), []byte("x"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("app", 0o755)                                 // eseguibile in radice: fidato
+	mk("bin/tool", 0o755)                            // un livello sotto: fidato
+	mk("notes.txt", 0o644)                           // non eseguibile: no
+	mk("a/b/deep", 0o755)                            // troppo in basso: no
+	mk(".git/hook", 0o755)                           // .git saltata
+	os.Symlink("/bin/sh", filepath.Join(proj, "sh")) // collegamento: no
+	m := &Manager{home: home}
+	keys, ok := m.dirExecutables(proj, int64(os.Getuid()))
+	if !ok || len(keys) != 2 {
+		t.Fatalf("attesi 2 eseguibili, trovati %d (ok=%v)", len(keys), ok)
+	}
+	if _, ok := m.dirExecutables(home, int64(os.Getuid())); ok {
+		t.Error("la home intera non deve essere accettata")
+	}
+	if _, ok := m.dirExecutables("/usr/bin", int64(os.Getuid())); ok {
+		t.Error("una cartella fuori dalla home non deve essere accettata")
+	}
+}

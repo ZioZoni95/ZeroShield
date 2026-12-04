@@ -5,6 +5,19 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.41': {
+        title: 'Novità della versione 0.0.41',
+        items: [
+            ['Progetti che ricompili', 'Puoi dire a ZeroShield di fidarsi degli eseguibili di una tua cartella di progetto: dopo ogni ricompilazione continuano a funzionare, senza rifare «Consenti».'],
+        ],
+        note: 'Per ora si scrive a mano nel config (`allow_dirs`, vedi il README). È una fiducia più debole di un programma di root.',
+    },
+    '0.0.40': {
+        title: 'Novità della versione 0.0.40',
+        items: [
+            ['Cosa fare davanti a un blocco', 'In Eventi, accanto a ogni blocco, «Consenti…» fa tutto: copia protetta del programma, autorizzazione e applicazione. Ti chiede solo le conferme e la password.'],
+        ],
+    },
     '0.0.39': {
         title: 'Novità della versione 0.0.39',
         items: [

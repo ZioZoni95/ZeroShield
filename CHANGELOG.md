@@ -2,6 +2,14 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.41] — 2026-12-04
+
+- **`allow_dirs`** (a mano nel config): una regola può fidarsi degli eseguibili dell'utente in una cartella della home (2 livelli, `.git` e `node_modules` esclusi, niente collegamenti simbolici, la home intera è rifiutata). Il demone li ricalcola a ogni rescan e a ogni nuovo file nella cartella, quindi una ricompilazione non richiede di rifare «Consenti». Questi binari restano fuori dal controllo sulle librerie. Più debole di un binario di root: documentato in README.
+
+## [0.0.40] — 2026-12-04
+
+- **Eventi**: ogni blocco spiega il perché («non è un programma di root») e ha il pulsante «Consenti…»: fa la copia protetta in `/usr/local/bin` se serve, autorizza il programma nella regola e applica (stesse conferme e password di Regole). Rifiuta se in Regole ci sono modifiche non applicate.
+
 ## [0.0.39] — 2026-12-01
 
 Sicurezza, dai due punti più gravi dell'audit. **Verificatore del kernel passato in CI; comportamento non ancora collaudato dal vivo.**

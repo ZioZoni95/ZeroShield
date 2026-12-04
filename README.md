@@ -68,6 +68,8 @@ ZeroShield lavora in due tempi, pensati per chi non vuole scrivere file di confi
    **Attenzione ai programmi installati in cartelle tue** (Homebrew, `~/.local/bin`: oh-my-posh, k9s…): vanno
    autorizzati con *Rendi affidabile* **e poi lanciati dalla copia protetta** in `/usr/local/bin` (la GUI ti
    avvisa e propone l'alias); i terminali già aperti vanno riaperti. Meglio farlo per tutti **prima** di passare a Blocca.
+   Un blocco in *Eventi* ha il pulsante **Consenti…**: fa la copia protetta, autorizza il programma e applica. Per i
+   **progetti che ricompili di continuo** (l'inode cambia a ogni build) c'è `allow_dirs` (vedi la tabella del config).
 5. **Hai file tuoi da proteggere?** (un portafoglio crypto, un database di password) *Regole → Proteggi un mio file*:
    scegli il file o la cartella, vedi quanti file protegge e decidi chi può usarli.
 
@@ -273,6 +275,7 @@ sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto i
 | `block_poisoning` | `true` | drop LLMNR/mDNS/NBT-NS in ingresso |
 | `block_subnets` | — | CIDR IPv4 da scartare in XDP |
 | `rules` / `extra_rules` | dal profilo | `name`, `paths` (relativi alla home o assoluti, glob, directory ricorsive), `allow` (nomi o percorsi assoluti, mai vuota), `deny_write`, `mode` (`audit`/`enforce`, vuoto = modalità globale). Massimo 255 regole |
+| `allow_dirs` | — | **a mano, non dalla GUI**: `regola: [cartelle]` dentro la home. Ogni eseguibile dell'utente in quella cartella (fino a 2 livelli) è autorizzato per quella regola, anche dopo una ricompilazione (serve per i progetti che compili di continuo). **Più debole** di un binario di root: un programma ostile con i tuoi permessi che scrive lì dentro passa. Esempio: `allow_dirs: {cloud-creds: [/home/tu/Projects/app]}` |
 | `allow_extra` / `remove_allow` / `disable_rules` / `enable_groups` / `rule_modes` | — | ritocchi alle regole del profilo senza riscriverle: binari in più (**solo percorsi assoluti**) o tolti, regole da togliere, gruppi da aggiungere (`ssh`·`cloud`·`tokens`·`gpg`·`browsers`), modalità `audit`/`enforce` per singola regola. Li gestisce la GUI (anche `extra_rules` per le protezioni personali) |
 | `canary.*` | spento | `enabled`, `dirs`, `names`, `burst_count`, `burst_secs`, `exclude_exe`, `allow_exe` |
 | `vpn.*` | spento | `enabled`, `endpoint` (IP:porta, mai un nome host), `tunnel`, `block_dhcp`, `allow_lan` |
@@ -476,6 +479,9 @@ di prova: scrivere un hook in più su `file_permission` o cambiare la chiave dei
 * Il demone non applica il kill-switch VPN: applicarlo in automatico può spegnere la rete.
 * Programmi installati in cartelle che puoi modificare (Homebrew, `~/.local/bin`) non entrano in whitelist
   così come sono: serve la copia protetta («Rendi affidabile») e poi lanciare quella.
+* `allow_dirs` (0.0.41) evita di rifare «Consenti» a ogni ricompilazione, ma fida di **ogni** eseguibile dell'utente in quella
+  cartella: un programma ostile con i tuoi permessi che vi scrive passa. Provato dal vivo su un progetto (2026-12-04);
+  non c'è nella GUI, si scrive a mano; la finestra tra build e rescan non è misurata.
 * Scheda Regole e `config-apply` provati con `pkexec` su un solo PC; l'icona nella barra mostra solo
   ciò che il demone dichiara, non verifica il blocco reale dei file.
 
