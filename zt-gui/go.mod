@@ -6,7 +6,7 @@ toolchain go1.26.8
 
 require (
 	github.com/gen2brain/beeep v0.11.3
-	github.com/wailsapp/wails/v2 v2.17.1
+	github.com/wailsapp/wails/v2 v2.17.2
 )
 
 require (
