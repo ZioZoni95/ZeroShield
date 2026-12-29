@@ -39,7 +39,7 @@ export function KillSwitchOn(arg1:string,arg2:string):Promise<void>;
 
 export function KillSwitchOff():Promise<void>;
 
-export function ApplyInbound(arg1:boolean,arg2:Array<number>):Promise<void>;
+export function ApplyInbound(arg1:boolean,arg2:Array<string>):Promise<void>;
 
 export function ApplyFeatures(arg1:boolean,arg2:boolean,arg3:Array<string>):Promise<void>;
 

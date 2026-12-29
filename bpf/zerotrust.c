@@ -396,11 +396,19 @@ static __always_inline __u32 setting(__u32 key, __u32 def) {
     return v ? *v : def;
 }
 
-// Blocco delle connessioni in ingresso (block_inbound). Porte TCP lasciate aperte dall'utente (host order).
+// Blocco delle connessioni in ingresso (block_inbound). Chi entra lo stesso: porta + sorgente. Una sola trie: la porta sta
+// prima dell'indirizzo, quindi un prefisso di 32 bit vuol dire «questa porta, chiunque» e uno piu' lungo «solo da qui».
+struct inbound_allow {
+    __u32 prefixlen;
+    __u16 zone; // sempre 0
+    __u16 port; // host order: conta solo intera, mai a pezzi
+    __u8  addr[16]; // IPv4 come ::ffff:a.b.c.d
+};
 struct {
-    __uint(type, BPF_MAP_TYPE_HASH);
-    __uint(max_entries, 256);
-    __type(key, __u32);
+    __uint(type, BPF_MAP_TYPE_LPM_TRIE);
+    __uint(max_entries, 512);
+    __uint(map_flags, BPF_F_NO_PREALLOC);
+    __type(key, struct inbound_allow);
     __type(value, __u32);
 } allow_inbound SEC(".maps");
 
@@ -426,8 +434,9 @@ struct {
 static __always_inline int drop_inbound(struct inbound_key *k) {
     if (!setting(SETTING_INBOUND, 0))
         return 0;
-    __u32 port = k->port;
-    if (bpf_map_lookup_elem(&allow_inbound, &port))
+    struct inbound_allow who = { .prefixlen = 32 + 128, .port = k->port };
+    __builtin_memcpy(who.addr, k->addr, 16);
+    if (bpf_map_lookup_elem(&allow_inbound, &who))
         return 0;
     __u64 now = bpf_ktime_get_ns();
     struct inbound_stat *st = bpf_map_lookup_elem(&xdp_inbound, k);

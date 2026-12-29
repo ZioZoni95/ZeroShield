@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"github.com/cilium/ebpf"
+
+	"zt-shield/internal/config"
 )
 
 // lpmKey ha lo stesso layout di lpm_key in zerotrust.c.
@@ -98,6 +100,37 @@ func ReadScans(m *ebpf.Map) []ScanStat {
 		out = append(out, ScanStat{IP: IPString(k), Ports: bits.OnesCount64(v.Ports), StartNs: v.StartNs})
 	}
 	return out
+}
+
+// inboundAllow ha lo stesso layout di struct inbound_allow in zerotrust.c. Il prefisso conta zona e porta (32 bit) piu' i
+// bit dell'indirizzo.
+type inboundAllow struct {
+	PrefixLen  uint32
+	Zone, Port uint16
+	Addr       [16]byte
+}
+
+func inboundKey(a config.Access) inboundAllow {
+	k := inboundAllow{PrefixLen: 32, Port: a.Port}
+	if a.Net.IsValid() {
+		k.Addr = a.Net.Addr().As16()
+		k.PrefixLen += uint32(128 - a.Net.Addr().BitLen() + a.Net.Bits())
+	}
+	return k
+}
+
+// AllowInbound riempie la trie di chi entra nonostante block_inbound.
+func AllowInbound(m *ebpf.Map, entries []string) error {
+	for _, e := range entries {
+		a, err := config.ParseAccess(e)
+		if err != nil {
+			return err
+		}
+		if err := m.Put(inboundKey(a), uint32(1)); err != nil {
+			return fmt.Errorf("allow_inbound %s: %w", e, err)
+		}
+	}
+	return nil
 }
 
 // InboundStat: connessioni TCP in ingresso bloccate, per sorgente e porta (struct inbound_key/inbound_stat).

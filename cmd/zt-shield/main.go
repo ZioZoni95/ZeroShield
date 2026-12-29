@@ -178,9 +178,7 @@ Opzioni:
 	must(objs.Settings.Put(uint32(settingPoison), b2u(cfg.BlockPoisoning)))
 	// In audit non si blocca niente: chi ci torna per capire un guasto non deve trovare la rete ancora filtrata.
 	blockInbound := cfg.BlockInbound && cfg.Enforce()
-	for _, port := range cfg.AllowInbound {
-		must(objs.AllowInbound.Put(uint32(port), uint32(1)))
-	}
+	must(xdp.AllowInbound(objs.AllowInbound, cfg.AllowInbound))
 	must(objs.Settings.Put(uint32(settingInbound), b2u(blockInbound)))
 	// Modalita' per regola: 0 eredita la globale, 1 audit, 2 enforce (stesso id regola del kernel: indice + 1).
 	mixed := false
@@ -299,7 +297,7 @@ Opzioni:
 	}
 	n := xdp.BlockSubnets(objs.InfectedSubnets, cfg.BlockSubnets)
 	if blockInbound {
-		log.Printf("🚪 Connessioni TCP in ingresso bloccate (porte lasciate aperte: %v)", cfg.AllowInbound)
+		log.Printf("🚪 Connessioni TCP in ingresso bloccate (entra lo stesso: %v)", cfg.AllowInbound)
 	} else if cfg.BlockInbound {
 		log.Printf("ℹ️ block_inbound chiesto ma non attivo: vale solo in enforce")
 	}

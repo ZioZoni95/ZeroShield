@@ -320,6 +320,10 @@ func TestXDPBlockInbound(t *testing.T) {
 		{"v4 SYN con tag VLAN", vlanFrame([]uint16{0x8100}, 0x0800, ip4(6, tcpSeg(5100, syn))), xdpDrop},
 		{"v4 FIN (scansione nascosta)", v4(tcpSeg(5100, fin)), xdpDrop},
 		{"v4 porta lasciata aperta", v4(tcpSeg(22, syn)), xdpPass},
+		{"v4 porta aperta alla mia rete", v4(tcpSeg(5200, syn)), xdpPass},
+		{"v4 porta aperta solo ad altri", v4(tcpSeg(5300, syn)), xdpDrop},
+		{"v6 porta aperta alla mia rete", v6(tcpSeg(5200, syn)), xdpPass},
+		{"v6 porta aperta solo ad altri", v6(tcpSeg(5300, syn)), xdpDrop},
 		{"v4 risposta SYN+ACK", v4(tcpSeg(5100, synAck)), xdpPass},
 		{"v4 dati (ACK)", v4(tcpSeg(5100, ack)), xdpPass},
 		{"v4 RST", v4(tcpSeg(5100, rst)), xdpPass},
@@ -333,8 +337,24 @@ func TestXDPBlockInbound(t *testing.T) {
 		{"v6 risposta SYN+ACK", v6(tcpSeg(5100, synAck)), xdpPass},
 		{"v6 neighbor discovery (ICMPv6)", vlanFrame(nil, 0x86DD, ip6(58, make([]byte, 24))), xdpPass},
 	}
-	if err := objs.AllowIn.Put(uint32(22), uint32(1)); err != nil {
-		t.Fatal(err)
+	// Stesso layout di struct inbound_allow. 22 a tutti; 5200 solo alla sorgente dei pacchetti di prova (10.1.2.0/24 e
+	// fe80::/64); 5300 solo ad altri.
+	type allow struct {
+		PrefixLen  uint32
+		Zone, Port uint16
+		Addr       [16]byte
+	}
+	mapped := func(a, b, c, d byte) [16]byte { return [16]byte{10: 0xff, 11: 0xff, 12: a, 13: b, 14: c, 15: d} }
+	for _, k := range []allow{
+		{32, 0, 22, [16]byte{}},
+		{32 + 96 + 24, 0, 5200, mapped(10, 1, 2, 0)},
+		{32 + 64, 0, 5200, [16]byte{0xfe, 0x80}},
+		{32 + 128, 0, 5300, mapped(10, 1, 2, 4)},
+		{32 + 128, 0, 5300, [16]byte{0xfe, 0x80, 15: 9}},
+	} {
+		if err := objs.AllowIn.Put(k, uint32(1)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, on := range []uint32{0, 1} {
 		// Il blocco non deve dipendere dal filtro anti-poisoning.

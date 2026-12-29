@@ -2,6 +2,11 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.45] — 2026-12-29
+
+- **`allow_inbound` per sorgente**: oltre a `22` (chiunque), `22@192.0.2.5` e `22@192.0.2.0/24`, IPv4 e IPv6. Una voce non valida viene rifiutata, mai interpretata come «aperta a tutti». In Rete la porta mostra a chi è aperta.
+- **Aggiornamenti, difetto corretto**: l'aggiornamento non chiede più se sostituire `/etc/zt-shield/shield.yaml`.
+
 ## [0.0.44] — 2026-12-29
 
 Blocco delle connessioni in ingresso, e blocchi di rete visibili. **Filtro provato su un kernel reale con pacchetti sintetici (`BPF_PROG_TEST_RUN`) e dal vivo il 2026-12-29: un telefono sulla stessa rete Wi-Fi, verso una porta pubblicata da Docker, bloccato e visibile in Eventi e Radar.**

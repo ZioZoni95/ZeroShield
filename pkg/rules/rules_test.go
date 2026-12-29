@@ -453,8 +453,8 @@ func TestAllowDirsRoundTripAndManual(t *testing.T) {
 }
 
 func TestInboundRoundTripAndManual(t *testing.T) {
-	text, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []uint16{8080, 22, 22}})
-	if err != nil || !strings.Contains(text, "block_inbound: true") || !strings.Contains(text, "allow_inbound: [22, 8080]") {
+	text, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []string{"22@192.0.2.5", "8080", "8080"}})
+	if err != nil || !strings.Contains(text, "block_inbound: true") || !strings.Contains(text, `allow_inbound: [22@192.0.2.5, "8080"]`) {
 		t.Fatalf("%v\n%s", err, text)
 	}
 	if err := Validate(text); err != nil {
@@ -472,7 +472,11 @@ func TestInboundRoundTripAndManual(t *testing.T) {
 	if _, err := Apply("profile: home\nuser: u\nallow_inbound: [22]\n", Choice{BlockInbound: true}); err != ErrManualFeature {
 		t.Errorf("chiave scritta a mano: %v", err)
 	}
-	if _, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []uint16{0}}); err == nil {
+	if _, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []string{"0"}}); err == nil {
 		t.Error("porta 0 accettata")
+	}
+	// Un numero scritto a mano senza virgolette resta valido.
+	if err := Validate("profile: home\nuser: u\nblock_inbound: true\nallow_inbound: [22, 443@192.0.2.0/24]\n"); err != nil {
+		t.Error(err)
 	}
 }

@@ -5,6 +5,13 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.45': {
+        title: 'Novità della versione 0.0.45',
+        items: [
+            ['Decidi chi può entrare, non solo da quale porta', 'In Funzioni puoi scrivere 22@192.0.2.5: la porta 22 si apre solo a quell’indirizzo. Vale anche per una rete intera (22@192.0.2.0/24).'],
+        ],
+        note: 'Un indirizzo si può falsificare: è un filtro, non un documento d’identità.',
+    },
     '0.0.44': {
         title: 'Novità della versione 0.0.44',
         items: [

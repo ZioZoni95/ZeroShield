@@ -400,8 +400,8 @@ func (a *App) ApplyFeatures(blockPoisoning bool, canary bool, canaryDirs []strin
 	return svc.ApplyConfig(next)
 }
 
-// ApplyInbound accende o spegne il blocco delle connessioni TCP in ingresso e salva le porte lasciate aperte.
-func (a *App) ApplyInbound(block bool, ports []uint16) error {
+// ApplyInbound accende o spegne il blocco delle connessioni TCP in ingresso e salva chi entra lo stesso.
+func (a *App) ApplyInbound(block bool, allow []string) error {
 	cur := svc.ReadConfig()
 	if _, err := os.Stat(svc.ConfigPath); err != nil {
 		return fmt.Errorf("config di sistema assente: installa prima il servizio")
@@ -410,7 +410,7 @@ func (a *App) ApplyInbound(block bool, ports []uint16) error {
 	if err != nil {
 		return err
 	}
-	have.BlockInbound, have.AllowInbound = block, ports
+	have.BlockInbound, have.AllowInbound = block, allow
 	next, err := rules.Apply(cur, have)
 	if err != nil {
 		return err

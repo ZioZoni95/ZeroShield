@@ -17,7 +17,7 @@ export const FRIENDLY_RULE = {
 export const NET_ADVICE = {
     'port-scan': 'Qualcuno cerca servizi aperti su questo PC. In ufficio può essere un controllo di sicurezza: chiedi all’IT. Su una rete pubblica, scollegati.',
     'gateway-mac': 'Un altro dispositivo potrebbe essersi messo in mezzo per leggere il tuo traffico. Se nessuno ha sostituito il router, scollegati o usa la VPN.',
-    'inbound-blocked': 'Fermata: non serve fare niente. Se era un tuo dispositivo, aggiungi la porta a quelle aperte in Funzioni.',
+    'inbound-blocked': 'Fermata: non serve fare niente. Se era un tuo dispositivo, aggiungilo in Funzioni, «Chi può entrare».',
     'source-dropped': 'Di solito stampanti, telefoni e PC che si annunciano. Dettaglio per indirizzo nel Radar.',
     'new-port': 'Normale se hai appena avviato un server o un container. Se non riconosci il programma, chiudilo.',
 };

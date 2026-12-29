@@ -5,6 +5,12 @@
 // config-apply (password di sistema, backup, ripristino se il servizio non riparte); l'avvio all'accensione e
 // l'icona nella barra sono servizi e si cambiano senza toccare il config.
 
+// Controllo rapido prima della password: quello vero lo fa il demone (config.ParseAccess).
+export function validAccess(x) {
+    const m = /^(\d{1,5})(?:@([0-9a-fA-F.:]+(?:\/\d{1,3})?))?$/.exec(x);
+    return !!m && +m[1] >= 1 && +m[1] <= 65535;
+}
+
 export function createFeaturesView(d) {
     const {content, esc, api, getStatus, confirmDialog, toast, goto, switchMode} = d;
     let model = null, boot = null, tray = null, loading = false, busy = '';
@@ -72,7 +78,8 @@ export function createFeaturesView(d) {
         const saved = (f.allow_inbound || []).join(', ');
         cards.push(card('Blocca connessioni in ingresso', inOn ? 'Attivo' : inWant ? 'In pausa: sei in Solo osserva' : 'Spento', inOn ? 'on' : inWant ? 'warn' : 'off',
             `Scarta chi prova a collegarsi a questo PC dalla rete, anche ai container Docker. Quello che apri tu (siti, VPN, SSH verso altri) continua a funzionare. Copre il TCP sulle interfacce filtrate; non l’UDP né il traffico che arriva dentro una VPN.
-             <div class="fn-dirs"><label for="fn-ports">Porte da lasciare aperte:</label> <input type="text" id="fn-ports" inputmode="numeric" placeholder="nessuna, oppure 22, 8080" value="${esc(ports === null ? saved : ports)}" ${manualIn || !model ? 'disabled' : ''}>${inWant && !manualIn ? ' <button class="chip" id="fn-ports-save">Salva porte</button>' : ''}</div>
+             <div class="fn-dirs"><label for="fn-ports">Chi può entrare:</label> <input type="text" id="fn-ports" placeholder="nessuno, oppure 22@192.0.2.5, 8080" value="${esc(ports === null ? saved : ports)}" ${manualIn || !model ? 'disabled' : ''}>${inWant && !manualIn ? ' <button class="chip" id="fn-ports-save">Salva</button>' : ''}</div>
+             <div class="rl-help"><code>22@192.0.2.5</code> apre la porta 22 solo a quell’indirizzo, <code>22@192.0.2.0/24</code> a quella rete, <code>22</code> da solo a chiunque. Un indirizzo si può falsificare: riduce chi può bussare, non dimostra chi è.</div>
              ${manualIn ? '<div class="rl-help">Nel config <code>block_inbound</code> o <code>allow_inbound</code> è scritto a mano: il pulsante è spento. Modificalo lì.</div>' : ''}`,
             toggle('fn-inbound', inWant, ['Attivo', 'Spento'], manualIn || !model)));
 
@@ -158,11 +165,11 @@ export function createFeaturesView(d) {
         };
         const applyInbound = async on => {
             const list = ($('fn-ports').value || '').split(/[\s,;]+/).filter(Boolean);
-            if (list.some(x => !/^\d{1,5}$/.test(x) || +x < 1 || +x > 65535)) { toast('Porte non valide: numeri da 1 a 65535, separati da virgola.', true); return; }
-            const nums = list.map(Number);
-            if (on && !await confirmDialog({title: 'Bloccare le connessioni in ingresso?', body: `Dalla rete nessuno potrà aprire una connessione TCP verso questo PC${nums.length ? `, tranne che sulle porte <b>${esc(nums.join(', '))}</b>` : ''}. Se usi questo PC come server, o ci entri via SSH, aggiungi prima la porta. Il servizio si riavvia (password di sistema).`, ok: 'Blocca'})) return;
+            const bad = list.find(x => !validAccess(x));
+            if (bad) { toast(`«${bad}» non è valido: scrivi porta oppure porta@indirizzo, separati da virgola.`, true); return; }
+            if (on && !await confirmDialog({title: 'Bloccare le connessioni in ingresso?', body: `Dalla rete nessuno potrà aprire una connessione TCP verso questo PC${list.length ? `, tranne <b>${esc(list.join(', '))}</b>` : ''}. Se usi questo PC come server, o ci entri via SSH, aggiungi prima la porta. Il servizio si riavvia (password di sistema).`, ok: 'Blocca'})) return;
             if (!on && !await confirmDialog({title: 'Togliere il blocco in ingresso?', body: 'I servizi in ascolto su questo PC torneranno raggiungibili dalla rete, se il firewall lo permette. Il servizio si riavvia (password di sistema).', ok: 'Togli il blocco', danger: true})) return;
-            await run(on ? 'Blocco le connessioni in ingresso…' : 'Tolgo il blocco…', async () => { await api.ApplyInbound(on, nums); ports = null; }, on ? 'Connessioni in ingresso bloccate.' : 'Blocco in ingresso tolto.');
+            await run(on ? 'Blocco le connessioni in ingresso…' : 'Tolgo il blocco…', async () => { await api.ApplyInbound(on, list); ports = null; }, on ? 'Connessioni in ingresso bloccate.' : 'Blocco in ingresso tolto.');
         };
         const pi = $('fn-ports');
         if (pi) pi.oninput = () => { ports = pi.value; };

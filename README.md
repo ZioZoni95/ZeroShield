@@ -201,7 +201,7 @@ nome con cui lo chiami.
   con `interface` come lista (`wlan0,eth0`).
 * **Connessioni in ingresso (`block_inbound`, spento di default).** Scarta i TCP che aprono una connessione verso il PC, su IPv4 e
   IPv6 e prima di Docker, quindi anche verso le porte pubblicate dai container. Le connessioni aperte dal PC non cambiano.
-  `allow_inbound` elenca le porte da lasciare aperte **a tutta la rete**: il filtro guarda la porta, non chi si collega.
+  `allow_inbound` dice chi entra lo stesso: una porta per tutti (`22`) o solo per un indirizzo o una rete (`22@192.0.2.5`).
 * **Segnali di intrusione.** Avvisa se qualcuno scansiona le porte, se l'indirizzo hardware del gateway cambia senza cambiare rete
   (possibile ARP spoofing) o se un programma apre una porta verso la rete. Avvisa e basta: un indirizzo si falsifica, e una lista nera
   automatica potrebbe chiudere fuori il tuo router.
@@ -288,7 +288,7 @@ sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto c
 | `block_poisoning` | `true` | drop LLMNR/mDNS/NBT-NS in ingresso |
 | `block_subnets` | — | CIDR IPv4 da scartare in XDP |
 | `block_inbound` | `false` | scarta le nuove connessioni TCP dalla rete (solo in `enforce`, sulle interfacce filtrate). Dalla GUI: Funzioni |
-| `allow_inbound` | — | porte TCP che restano raggiungibili con `block_inbound`, es. `[22, 8080]` |
+| `allow_inbound` | — | chi entra lo stesso con `block_inbound`: `22@192.0.2.5` (un indirizzo), `22@192.0.2.0/24` (una rete), `22` (chiunque). Massimo 256 voci. Un indirizzo si può falsificare: riduce chi bussa, non prova chi è |
 | `rules` / `extra_rules` | dal profilo | `name`, `paths` (relativi alla home o assoluti, glob, directory ricorsive), `allow` (nomi o percorsi assoluti, mai vuota), `deny_write`, `mode` (`audit`/`enforce`, vuoto = modalità globale). Massimo 255 regole |
 | `allow_dirs` | — | `regola: [file o cartelle]` dentro la home. Ogni eseguibile dell'utente in quel file o cartella (fino a 2 livelli) è autorizzato per quella regola, anche dopo una ricompilazione (progetti che compili di continuo). **Più debole** di un binario di root: un programma ostile con i tuoi permessi che scrive lì dentro passa. Dalla 0.0.42 lo gestisce la GUI («Fidati del file» in Regole, «Consenti…» in Eventi); se l'hai scritta a mano fuori dal blocco gestito, la GUI la tratta come «scritta a mano» e va spostata nel blocco |
 | `allow_extra` / `remove_allow` / `disable_rules` / `enable_groups` / `rule_modes` | — | ritocchi alle regole del profilo senza riscriverle: binari in più (**solo percorsi assoluti**) o tolti, regole da togliere, gruppi da aggiungere (`ssh`·`cloud`·`tokens`·`gpg`·`browsers`), modalità `audit`/`enforce` per singola regola. Li gestisce la GUI (anche `extra_rules` per le protezioni personali) |

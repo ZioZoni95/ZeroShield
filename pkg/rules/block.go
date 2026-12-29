@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
@@ -63,10 +62,10 @@ type Choice struct {
 	Interface string `yaml:"interface,omitempty" json:"interface"`
 	// BlockPoisoning: nil = come il default del demone (acceso). Solo `false` va scritto: spegne il filtro di rete.
 	BlockPoisoning *bool `yaml:"block_poisoning,omitempty" json:"block_poisoning"`
-	// BlockInbound/AllowInbound: blocco delle connessioni TCP in ingresso e porte lasciate aperte. Restano su questa
+	// BlockInbound/AllowInbound: blocco delle connessioni TCP in ingresso e chi entra lo stesso («22», «22@192.0.2.5»). Restano su questa
 	// macchina: mai nel profilo condiviso, le porte dipendono dai servizi di ognuno.
 	BlockInbound bool     `yaml:"block_inbound,omitempty" json:"block_inbound"`
-	AllowInbound []uint16 `yaml:"allow_inbound,omitempty,flow" json:"allow_inbound"`
+	AllowInbound []string `yaml:"allow_inbound,omitempty,flow" json:"allow_inbound"`
 	// Canary: nil = spento.
 	Canary *CanaryChoice `yaml:"canary,omitempty" json:"canary"`
 }
@@ -154,7 +153,7 @@ func normalize(c Choice) Choice {
 		out.BlockPoisoning = &off
 	}
 	out.BlockInbound = c.BlockInbound
-	out.AllowInbound = slices.Compact(slices.Sorted(slices.Values(c.AllowInbound)))
+	out.AllowInbound = uniqKeep(c.AllowInbound)
 	if c.Canary != nil && c.Canary.Enabled {
 		out.Canary = &CanaryChoice{Enabled: true, Dirs: uniqKeep(c.Canary.Dirs)}
 	}
@@ -222,7 +221,7 @@ func validate(c Choice) error {
 	if err := config.ValidateInterfaces(c.Interface); err != nil {
 		return err
 	}
-	if err := config.ValidatePorts(c.AllowInbound); err != nil {
+	if err := config.ValidateInbound(c.AllowInbound); err != nil {
 		return err
 	}
 	if c.Canary != nil {

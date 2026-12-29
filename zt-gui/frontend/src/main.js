@@ -343,7 +343,7 @@ async function renderConfig() {
     <div class="panel">
       ${kv('Interfacce con XDP', xdp, 'Le altre interfacce attive non sono filtrate. <button class="linklike" data-go="net">Scegli le interfacce in Rete →</button>')}
       ${kv('Drop poisoning', status.block_poisoning ? '<span class="dot-ok">●</span> attivo' : '<span class="dot-off">●</span> spento', 'Scarta LLMNR, mDNS e NetBIOS in ingresso (porte 5355, 5353, 137, 138). <button class="linklike" data-go="features">Accendi o spegni in Funzioni →</button>')}
-      ${kv('Connessioni in ingresso', status.block_inbound ? `<span class="dot-ok">●</span> bloccate${(status.allow_inbound || []).length ? `, tranne le porte ${esc(status.allow_inbound.join(', '))}` : ''}` : '<span class="dot-off">●</span> non bloccate', 'Solo TCP, sulle interfacce coperte. Si accende in Funzioni.')}
+      ${kv('Connessioni in ingresso', status.block_inbound ? `<span class="dot-ok">●</span> bloccate${(status.allow_inbound || []).length ? `, tranne ${esc(status.allow_inbound.join(', '))}` : ''}` : '<span class="dot-off">●</span> non bloccate', 'Solo TCP, sulle interfacce coperte. Si accende in Funzioni.')}
       ${kv('Subnet bloccate', subs.length ? subs.map(c => `<span class="mono">${esc(c)}</span>`).join(', ') : 'nessuna', 'Scarta tutto il traffico da quelle reti, anche le risposte: mai gateway o DNS.')}
       ${kv('VPN', (status.vpn && status.vpn.enabled) ? 'monitorata' : 'non monitorata', `Il demone osserva tunnel e kill-switch, non li applica. <button class="linklike" data-go="net">Stato in Rete →</button>`)}
       ${kv('Anti-ransomware (canary)', (status.canary && status.canary.active) ? '<span class="dot-ok">●</span> attivo' : 'spento', '<button class="linklike" data-go="features">Accendi o spegni in Funzioni →</button>')}
@@ -1265,7 +1265,10 @@ function renderListening() {
     const table = gs => `<table class="compact"><tr><th>Porta</th><th>Programma</th><th>Indirizzi</th></tr>${gs.map(g => {
         const who = g.exe ? `<b>${esc(String(g.exe).split('/').pop())}</b> <span class="rl-d mono">pid=${esc(g.pid)}</span><div class="ev-path mono">${esc(g.exe)}</div>` : '<i>sconosciuto: processo di altri o già uscito</i>';
         const more = g.addrs.length > 2 ? ` <span class="rl-d" title="${esc(g.addrs.slice(2).join('\n'))}">e altri ${g.addrs.length - 2}</span>` : '';
-        const shut = g.net && !g.udp && status.block_inbound && !(status.allow_inbound || []).includes(g.port) ? ' <span class="cls cls-known">chiusa dal filtro</span>' : '';
+        // allow_inbound: «22» apre a tutti, «22@chi» solo a qualcuno.
+        const open = (status.allow_inbound || []).map(String).filter(a => a.split('@')[0] === String(g.port));
+        const shut = !g.net || g.udp || !status.block_inbound || open.includes(String(g.port)) ? ''
+            : open.length ? ` <span class="cls cls-new">solo ${esc(open.map(a => a.split('@')[1]).join(', '))}</span>` : ' <span class="cls cls-known">chiusa dal filtro</span>';
         return `<tr><td class="mono"><b>${esc(g.port)}</b>${shut}</td><td>${who}</td><td class="mono">${g.addrs.slice(0, 2).map(esc).join('<br>')}${more}</td></tr>`;
     }).join('')}</table>`;
     const gs = groupListening(ls);

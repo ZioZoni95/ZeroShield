@@ -136,7 +136,7 @@ type Status struct {
 	SourcesTotal   int           `json:"sources_total"` // > len(TopSources) se troncato
 	DropsTotal     uint64        `json:"drops_total"`
 	BlockInbound   bool          `json:"block_inbound"` // attivo davvero (config + enforce)
-	AllowInbound   []uint16      `json:"allow_inbound"`
+	AllowInbound   []string      `json:"allow_inbound"`
 	Listening      []ListenEntry `json:"listening"`
 	ListeningTotal int           `json:"listening_total"` // > len(Listening) se troncato
 	Rules          []RuleSummary `json:"rules"`
