@@ -13,7 +13,7 @@ Difende segreti e rete di una postazione da Wi-Fi ostili, dipendenze avvelenate 
   <a href="#-interfacce">Interfacce</a> ·
   <a href="#-documentazione">Documentazione</a>
 </p>
-<p align="center"><i>⚠️ ALPHA permanente finché gli hook LSM non sono collaudati in enforce — solo lab · MIT © 2026 ZioZoni95</i></p>
+<p align="center"><i>⚠️ ALPHA: usato ogni giorno su un solo PC, non ancora provato altrove · MIT © 2026 ZioZoni95</i></p>
 <p align="center">
   <a href="https://github.com/ZioZoni95/ZeroShield/actions/workflows/ci.yml"><img src="https://github.com/ZioZoni95/ZeroShield/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go"/>
@@ -24,13 +24,11 @@ Difende segreti e rete di una postazione da Wi-Fi ostili, dipendenze avvelenate 
 </p>
 
 > [!WARNING]
-> **Alpha sperimentale.** Il blocco dei segreti è stato visto funzionare **una sola volta, su un solo PC**
-> (kernel 7.0 Ubuntu, file finto: `file_open`, rinomina, cancellazione e troncamento negati, vedi
-> [`docs/COLLAUDO_LSM_2026-11-05.md`](docs/COLLAUDO_LSM_2026-11-05.md)). Non è stato collaudato in una VM isolata, né con i
-> programmi veri sulle protezioni predefinite, né su altri kernel. Usalo in `audit` e metti in **Blocca** una
-> protezione alla volta, dopo aver controllato i programmi autorizzati; fai prima la prova con un file finto.
-> Una revisione statica del codice (2026-11-05) ha trovato un bypass del filtro di rete e altri difetti minori:
-> corretti in 0.0.12 e ancora da rivedere con test avversari ([`CHANGELOG.md`](CHANGELOG.md)).
+> **Alpha sperimentale.** Il blocco funziona su **un solo PC reale** (kernel 7.0 Ubuntu): in `enforce` dal novembre 2026, a giorni
+> alterni con `audit`, ha fermato programmi veri sulle protezioni predefinite. Non è mai stato installato da zero su un'altra
+> macchina, né provato su altri kernel, e non ha ancora fatto 2-3 settimane di fila senza falsi blocchi
+> ([`docs/BETA.md`](docs/BETA.md)). Parti in `audit`, prova con un file finto e metti in **Blocca** una protezione alla volta,
+> dopo aver controllato i programmi autorizzati.
 
 ---
 
@@ -41,9 +39,10 @@ su reti non fidate o su cui può girare codice non fidato. Applica il paradigma 
 kernel con **eBPF (XDP + LSM)**, affiancato da hardening del sistema, esche anti-ransomware, monitor e
 kill-switch VPN e firma dei commit con credenziali hardware.
 
-* **Difende da:** poisoning di rete su Wi-Fi o LAN (LLMNR/mDNS/NBT-NS), codice di terze parti che legge
+* **Difende da:** poisoning di rete su Wi-Fi o LAN (LLMNR/mDNS/NBT-NS), connessioni in ingresso indesiderate (anche verso i
+  container Docker), codice di terze parti che legge
   `~/.ssh`, `~/.aws` e token (supply-chain, infostealer), ransomware, furto di chiavi SSH.
-* **Non è:** un antivirus, un firewall completo (niente egress per processo), un EDR, un backup né uno
+* **Non è:** un antivirus, un firewall completo (in ingresso ferma solo il TCP, in uscita registra e basta), un EDR, un backup né uno
   strumento di cifratura. Root locale, keylogger e disco non cifrato restano fuori scopo.
 
 ---
@@ -70,38 +69,41 @@ ZeroShield lavora in due tempi, pensati per chi non vuole scrivere file di confi
    avvisa e propone l'alias); i terminali già aperti vanno riaperti. Meglio farlo per tutti **prima** di passare a Blocca.
    Un blocco in *Eventi* ha il pulsante **Consenti…**: fa la copia protetta, autorizza il programma e applica. Per i
    **progetti che ricompili di continuo** (l'inode cambia a ogni build) c'è `allow_dirs` (vedi la tabella del config).
-5. **Hai file tuoi da proteggere?** (un portafoglio crypto, un database di password) *Regole → Proteggi un mio file*:
+5. **Nessuno deve entrare dalla rete?** *Funzioni → Blocca connessioni in ingresso*: chiude il PC a chi prova a collegarsi, tranne le
+   porte che scegli. Quello che apri tu continua a funzionare. Agisce solo in **Blocca**.
+6. **Hai file tuoi da proteggere?** (un portafoglio crypto, un database di password) *Regole → Proteggi un mio file*:
    scegli il file o la cartella, vedi quanti file protegge e decidi chi può usarli.
 
 Non serve scrivere YAML: la GUI lo fa per te. Restano però i limiti dello [stato reale](#-stato-reale-del-progetto):
-**non usare `enforce` su una macchina vera prima del collaudo in VM**.
+**prima di usare `enforce` prova con un file finto, meglio in una VM**.
 
 ---
 
 ## 🔬 Stato reale del progetto
 
-Ultima release pubblicata: **v0.0.12** (pre-release, alpha); `main` sul remoto è alla **0.0.17**; le versioni **0.0.18–0.0.22** (pagina Funzioni, hardening e kill-switch dalla GUI, audit delle connessioni in uscita, controlli di postura, profilo condiviso) sono ancora solo in locale, in attesa del push. Il numero che vedi in fondo alla barra laterale della
-GUI è quello del binario in uso; le build locali sono `<VERSION>~dev+<commit>`. Cosa cambia in ogni versione:
-[`CHANGELOG.md`](CHANGELOG.md).
+Le versioni pubblicate sono in [Releases](https://github.com/ZioZoni95/ZeroShield/releases) (tutte pre-release alpha) e possono essere
+più vecchie di `main`. Il numero in fondo alla barra laterale della GUI è quello del binario in uso; le build locali sono
+`<VERSION>~dev+<commit>`. Cosa cambia in ogni versione: [`CHANGELOG.md`](CHANGELOG.md).
 
 | Componente | Stato | Come è stato verificato |
 |---|---|---|
 | XDP anti-poisoning (IPv4 + IPv6, fino a 2 tag VLAN, primo frammento IPv4 compreso) e radar | ✅ **kernel reale** | `zt-probe -xdp-lo` + pacchetti sintetici contro il vero programma (`BPF_PROG_TEST_RUN`, anche frammenti); traffico frammentato vero non provato |
+| Blocco delle connessioni in ingresso (`block_inbound`, 0.0.44) | 🟢 **visto dal vivo** (un PC) | 2026-12-29: un telefono sulla stessa rete Wi-Fi, verso la porta di un container Docker, fermato e visibile in Eventi e Radar. IPv6, cavo e porte lasciate aperte solo con pacchetti sintetici |
+| Segnali di intrusione (scansione di porte, gateway sostituito, porta aperta; 0.0.43) | 🟡 solo test | test unitari e pacchetti sintetici; mai visti con una scansione o un attacco vero |
 | Canary anti-ransomware (fanotify) | ✅ **kernel reale** | tocco esca, allarme di massa, kill in `enforce` (`make test-root`) |
-| **Hook LSM dei segreti** (6 programmi) | 🟢 **visti negare su un kernel reale** (un PC) | `file_open`, rinomina, cancellazione, troncamento: file finto (l'hook sui link, `inode_link`, è nuovo in 0.0.9 e non ancora visto sul PC), kernel 7.0.0-42 Ubuntu, 2026-11-05; **non** provati `file_truncate`, `deny_write`, le protezioni predefinite con i programmi veri, una VM isolata |
-| **Demone end-to-end** | 🟢 **gira su un PC con BPF LSM** | avviato dal `.deb`, XDP + hook + canary + IPC + `config-apply`; mai in una VM con snapshot né per giorni di fila |
+| **Hook LSM dei segreti** | 🟢 **bloccano su un kernel reale** (un PC) | `open`, rinomina, cancellazione, troncamento e `deny_write` con `scripts/collaudo_hooks.sh` (2026-12-01); programmi veri fermati sulle protezioni predefinite. **Non** visti dal vivo: cartelle dei segreti non rinominabili e blocco delle librerie estranee (0.0.39) |
+| **Demone end-to-end** | 🟢 **in uso su un PC con BPF LSM** | installato e aggiornato dal `.deb`, circa venti giorni diversi in `enforce` tra novembre e dicembre 2026; mai in una VM isolata né su una seconda macchina |
 | Config, IPC, audit, whitelist, inotify, `netstat` | ✅ test unitari | `go test -race`, fuzz sul config, CI |
 | TUI, GUI, mock | ✅ testati | test unitari e `--dump` (TUI); test della GUI nel browser contro un demone simulato |
 | **Scheda Regole**, modalità per regola e `zt-shield config-apply` | 🟢 provati su un PC | protezione personale creata dalla GUI, applicata con `pkexec`, in `enforce` solo per quella regola; il ripristino automatico dopo un riavvio fallito resta provato solo con test |
 | Icona nella barra (`zt-tray`, servizio utente) | 🟢 provata su un PC | registrata in GNOME, colori per stato, riavvio dopo `apt install` dal `.deb` (visto un caso di icona invisibile dopo due riavvii ravvicinati: ora si reimposta ogni 30 s) |
 | Revisione del codice (statica, 2026-11-05) | 🟡 4 punti, 3 corretti | frammenti XDP (ZS-001), firma polkit (ZS-004), finestra di rescan (ZS-003) corretti con test; `deny_write` era un malinteso sui testi. Nessun test avversario né runtime |
-| Pacchetto `.deb` | ✅ costruito, installato e rimosso | CI e prove locali |
+| Pacchetto `.deb` | ✅ costruito, installato, aggiornato e rimosso | CI, un PC e container Debian (senza kernel: solo il pacchetto) |
 | `harden_system.sh` (profilo `home`) | ✅ **sistema reale** | applicato il 2026-11-25/26: internet, DNS, Docker e VPN PPTP ok (la PPTP era bloccata fino alla 0.0.32). `--undo` eseguito il 2026-12-01 (senza stato di partenza salvato) |
 | Kill-switch VPN, auto-VPN, helper Proton, `harden_system.sh` negli altri profili, `configure_service.sh` | 🟡 solo in namespace o con comandi finti | mai su una rete, un sistema o un `.deb` installato veri |
 | `setup_fido2.sh`, unit systemd | ⚠️ solo sintassi | `shellcheck`, `systemd-analyze verify` |
 
-**In pratica:** puoi guardare le interfacce con dati finti e provare XDP e canary su un kernel vero.
-**Non** puoi ancora fidarti che i tuoi segreti siano protetti.
+**In pratica:** su un PC funziona e blocca davvero; su un altro non lo sa ancora nessuno. Non considerarlo la tua unica difesa.
 
 ---
 
@@ -142,15 +144,20 @@ flowchart TD
     L3 -- "altro (ARP, PPPoE)" --> PASS["✅ PASS"]
     L3 -- "IPv6" --> P6{"UDP diretto su 5355 / 5353 / 137 / 138?"}
     P6 -- "sì" --> D6["⛔ DROP + contatore v6"]
-    P6 -- "no" --> PASS
+    P6 -- "no" --> IN{"TCP senza ACK né RST?<br/>(qualcuno apre una connessione)"}
     L3 -- "IPv4" --> P4{"UDP su 5355 / 5353 / 137 / 138?<br/>(sport o dport; primo frammento incluso)"}
     P4 -- "sì" --> D4["⛔ DROP + radar per IP"]
     P4 -- "no" --> SUB{"sorgente in block_subnets?"}
     SUB -- "sì" --> D4S["⛔ DROP + radar per IP"]
-    SUB -- "no" --> PASS
+    SUB -- "no" --> IN
+    IN -- "no: risposte, dati, altro" --> PASS
+    IN -- "sì" --> SCAN["conta le porte toccate<br/>(avviso di scansione, solo IPv4)"]
+    SCAN --> BI{"block_inbound attivo e<br/>porta non in allow_inbound?"}
+    BI -- "sì" --> DI["⛔ DROP + Eventi + radar"]
+    BI -- "no" --> PASS
     classDef deny fill:#fde7ea,stroke:#d70015,color:#4a0a12;
     classDef ok fill:#e2f3e5,stroke:#1d8127,color:#0c2b12;
-    class D6,D4,D4S deny;
+    class D6,D4,D4S,DI deny;
     class PASS ok;
 ```
 
@@ -192,6 +199,12 @@ nome con cui lo chiami.
   per IPv4 e IPv6, anche dietro uno o due tag VLAN; il radar mostra le sorgenti IPv4 e IPv6 (per IPv6 si raggruppano per /64). `block_subnets` scarta
   intere reti IPv4 (anche le risposte: mai gateway o DNS). XDP generico: funziona su Wi-Fi, Ethernet e VPN,
   con `interface` come lista (`wlan0,eth0`).
+* **Connessioni in ingresso (`block_inbound`, spento di default).** Scarta i TCP che aprono una connessione verso il PC, su IPv4 e
+  IPv6 e prima di Docker, quindi anche verso le porte pubblicate dai container. Le connessioni aperte dal PC non cambiano.
+  `allow_inbound` elenca le porte da lasciare aperte **a tutta la rete**: il filtro guarda la porta, non chi si collega.
+* **Segnali di intrusione.** Avvisa se qualcuno scansiona le porte, se l'indirizzo hardware del gateway cambia senza cambiare rete
+  (possibile ARP spoofing) o se un programma apre una porta verso la rete. Avvisa e basta: un indirizzo si falsifica, e una lista nera
+  automatica potrebbe chiudere fuori il tuo router.
 * **Segreti (LSM).** Hook su `open`, `unlink`, `rename`, `path_truncate` e, sui kernel ≥ 6.2, `file_truncate`
   (opzionale). Ogni regola associa file ai soli binari autorizzati; entrano in whitelist solo **binari di
   root** non scrivibili da altri. Una scrittura semplice passa, `O_TRUNC` e `truncate` passano dalla
@@ -263,8 +276,8 @@ aggiornamento del programma.
 ## ⚙️ Configurazione
 
 File: `/etc/zt-shield/shield.yaml` (`-config FILE` per un altro). Senza file vale il profilo `home`. Le chiavi
-sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto installa l'esempio commentato
-([`configs/shield.example.yaml`](configs/shield.example.yaml)) e non lo sovrascrive agli aggiornamenti.
+sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto crea il file dall'esempio commentato
+([`configs/shield.example.yaml`](configs/shield.example.yaml)) solo se manca: gli aggiornamenti non toccano il tuo.
 
 | Chiave | Default | Significato |
 |---|---|---|
@@ -274,6 +287,8 @@ sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto i
 | `interface` | automatica | interfacce XDP, lista separata da virgole. Vuoto = **tutte le fisiche accese (cavo, USB, Wi-Fi) + la rotta predefinita, seguite a caldo** (adattatore collegato dopo l'avvio compreso). Con una lista si filtrano solo quelle nominate, appena compaiono. Si sceglie dalla GUI, scheda Rete |
 | `block_poisoning` | `true` | drop LLMNR/mDNS/NBT-NS in ingresso |
 | `block_subnets` | — | CIDR IPv4 da scartare in XDP |
+| `block_inbound` | `false` | scarta le nuove connessioni TCP dalla rete (solo in `enforce`, sulle interfacce filtrate). Dalla GUI: Funzioni |
+| `allow_inbound` | — | porte TCP che restano raggiungibili con `block_inbound`, es. `[22, 8080]` |
 | `rules` / `extra_rules` | dal profilo | `name`, `paths` (relativi alla home o assoluti, glob, directory ricorsive), `allow` (nomi o percorsi assoluti, mai vuota), `deny_write`, `mode` (`audit`/`enforce`, vuoto = modalità globale). Massimo 255 regole |
 | `allow_dirs` | — | `regola: [file o cartelle]` dentro la home. Ogni eseguibile dell'utente in quel file o cartella (fino a 2 livelli) è autorizzato per quella regola, anche dopo una ricompilazione (progetti che compili di continuo). **Più debole** di un binario di root: un programma ostile con i tuoi permessi che scrive lì dentro passa. Dalla 0.0.42 lo gestisce la GUI («Fidati del file» in Regole, «Consenti…» in Eventi); se l'hai scritta a mano fuori dal blocco gestito, la GUI la tratta come «scritta a mano» e va spostata nel blocco |
 | `allow_extra` / `remove_allow` / `disable_rules` / `enable_groups` / `rule_modes` | — | ritocchi alle regole del profilo senza riscriverle: binari in più (**solo percorsi assoluti**) o tolti, regole da togliere, gruppi da aggiungere (`ssh`·`cloud`·`tokens`·`gpg`·`browsers`), modalità `audit`/`enforce` per singola regola. Li gestisce la GUI (anche `extra_rules` per le protezioni personali) |
@@ -293,7 +308,7 @@ per mock e test: il demone root le **ignora**). Percorsi: socket di lettura `/ru
 
 > [!CAUTION]
 > Installare il pacchetto **non attiva la protezione**: il servizio non parte da solo, serve `user:` nel
-> config e serve `bpf` tra gli LSM del kernel (senza il demone si ferma di proposito). Il blocco è stato visto
+> config e serve `bpf` tra gli LSM del kernel (senza il demone si ferma di proposito). Il blocco è provato
 > su un solo PC: prova prima con un file finto, meglio in una VM.
 > Sul sistema già configurato (`user:` presente) l'aggiornamento abilita il demone all'avvio e lo riavvia;
 > l'avvio all'accensione si cambia anche dalla GUI (Configurazione → «Avvio all'accensione»).
@@ -396,7 +411,7 @@ sanificato nel demone (`ipc.SafeText`) prima di raggiungere TUI e GUI.
 |---|---|
 | `zt-shield` | Il demone (`sudo zt-shield` o servizio). Sottocomandi: `ctl ping\|rescan`, `dropin` (drop-in systemd per il canary), `config-apply FILE` (root: valida un config, copia di sicurezza, sostituzione atomica, riavvio e ripristino se non riparte; lo usa la GUI) |
 | `zt-tui` | Terminale con sei schede (Stato, Eventi, Regole, Rete, Radar, Config), filtro eventi, azioni (`i` installa, `s` avvia, `X` ferma, `m` mode, `R` rescan) e `--dump` |
-| `zt-gui` | Finestra desktop (Wails): verdetto di protezione, eventi raggruppabili, radar che separa rumore di rete da sorgenti da verificare, **pagina Funzioni** (un pulsante per ogni funzione: segreti, filtro di rete, anti-ransomware, avvio, icona, hardening con anteprima, kill-switch VPN; i due ultimi sperimentali), **regole guidate** (catalogo, «Rendi affidabile», bozza e *Applica*), rete e VPN, configurazione con cambio audit/enforce, guida a schede, primo avvio con controlli preliminari, interruttore **Avvio all'accensione** e popup **Novità** a ogni nuova versione. **Finestra adattiva**: il contenuto segue la larghezza (fino a 480 px, con la barra laterale a sole icone sotto i 900 px). Scorciatoie `1`-`8`; la versione è in fondo alla barra laterale |
+| `zt-gui` | Finestra desktop (Wails): verdetto di protezione, eventi raggruppabili, radar che separa rumore di rete da sorgenti da verificare, **pagina Funzioni** (un pulsante per ogni funzione: segreti, filtro di rete, connessioni in ingresso, anti-ransomware, avvio, icona, hardening con anteprima, kill-switch VPN; i due ultimi sperimentali), **regole guidate** (catalogo, «Rendi affidabile», bozza e *Applica*), rete e VPN, configurazione con cambio audit/enforce, guida a schede, primo avvio con controlli preliminari, interruttore **Avvio all'accensione** e popup **Novità** a ogni nuova versione. **Finestra adattiva**: il contenuto segue la larghezza (fino a 480 px, con la barra laterale a sole icone sotto i 900 px). Scorciatoie `1`-`8`; la versione è in fondo alla barra laterale |
 | `zt-tray` | Icona nella barra di sistema: 🔵 enforce con hook, 🟠 audit o senza hook LSM, 🔴 demone spento. Notifica demone caduto/tornato e blocchi/canary **anche a finestra chiusa** (con la GUI aperta se ne occupa lei). Servizio utente systemd; clic = apre la GUI. Chiuderla non ferma la protezione |
 | `zt-mockd` | Finto demone con dati inventati, per vedere le UI senza root né eBPF |
 | `zt-probe` | Collaudo del kernel: verifier per programma e, con `-xdp-lo`, XDP su loopback |
@@ -432,9 +447,9 @@ aggiorna Go, npm e le GitHub Actions; `release.yml` pubblica il `.deb` ai tag `v
 ## 🗂️ Struttura
 
 ```text
-bpf/        kernel C (1 XDP + 6 LSM), loader a runtime e test; gli stub generati non sono versionati
+bpf/        kernel C (1 XDP + 8 LSM), loader a runtime e test; gli stub generati non sono versionati
 cmd/        zt-shield (demone) · zt-tui · zt-tray (icona) · zt-mockd · zt-probe
-internal/   config · lsm · xdp · audit · canary · netstat · vpn · priv (canale privilegiato) · watchdog
+internal/   config · lsm · xdp · audit · canary · netstat · netwatch (segnali di intrusione) · vpn · priv (canale privilegiato) · watchdog
 pkg/        ipc (socket di lettura, SafeText) · svc (azioni di servizio dalle UI) · rules (catalogo, verifica «affidabile», blocco gestito)
 zt-gui/     GUI Wails (frontend Vite + Go) con i suoi test nel browser
 configs/    shield.example.yaml
@@ -469,7 +484,7 @@ di prova: scrivere un hook in più su `file_permission` o cambiare la chiave dei
 
 **Da sapere prima di `enforce`.**
 
-* Il blocco è stato visto su un solo PC e con un file finto (vedi lo stato sopra): `file_truncate`, `deny_write` e le protezioni predefinite con i programmi veri non sono stati provati.
+* Il blocco è provato su un solo PC e un solo kernel. Mai in una VM isolata né dopo un'installazione da zero su un'altra macchina.
 * **Blocco delle connessioni in ingresso** (`block_inbound`, 0.0.44, spento di default, solo in `enforce`): copre il **TCP** sulle interfacce filtrate da XDP.
   Non copre UDP, il traffico dentro una VPN (`ppp`/`tun`) e quello tra container. Chi usa il PC come server o ospita VM in bridge sulla scheda di rete
   deve elencare le porte in `allow_inbound`. Provato dal vivo su IPv4 via Wi-Fi (telefono → porta di un container); IPv6 e `allow_inbound` solo con pacchetti sintetici.
