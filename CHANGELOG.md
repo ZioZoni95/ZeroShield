@@ -7,6 +7,7 @@ Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 - **Più indizi su chi bussa**: blocchi in ingresso e scansioni riportano il MAC e il produttore (dall'elenco di systemd, nessuna richiesta in rete). Se la sorgente è su un'altra rete lo dice: il MAC visibile sarebbe quello del router.
 - **Ingressi ammessi visibili**: con `block_inbound` attivo, chi entra grazie ad `allow_inbound` compare in Eventi (`inbound-allowed`). Prima chi si prendeva un indirizzo ammesso entrava senza lasciare traccia.
 - **Possibile indirizzo rubato** (`source-mac`): stesso IP, altra scheda entro un'ora: avviso e notifica. Solo con `block_inbound` attivo. Non blocca.
+- **Strumento di build della GUI**: `vite` 8.3.5 → 8.4.6 per l'avviso critico GHSA-p4f5-76q4-ffq7. Riguarda il server di sviluppo (`npm run dev`) esposto in rete, non il programma installato.
 
 ## [0.0.47] — 2026-12-29
 
