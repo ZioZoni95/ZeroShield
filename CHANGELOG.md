@@ -11,6 +11,7 @@ Blocco delle connessioni in ingresso, e blocchi di rete visibili. **Filtro prova
 - **Eventi**: «Bloccato» per ogni sorgente fermata in ingresso (al massimo una riga ogni 10 minuti ciascuna) e «Scartato» per le sorgenti nuove (una riga al minuto che le riassume). Senza notifica desktop.
 - **Radar, difetto corretto**: il demone mandava solo le 12 sorgenti con più pacchetti, quindi una sorgente appena arrivata non si vedeva. Ora si aggiungono le nuove e le bloccate, e si dice quante ne restano fuori. In Stato il totale degli scarti è quello vero.
 - Il blocco e le porte non entrano nel profilo condiviso.
+- **Pacchetto, difetto corretto**: l'aggiornamento poteva chiedere se sostituire `/etc/zt-shield/shield.yaml` con l'esempio (e bloccarsi senza terminale). Ora l'esempio sta in `/usr/share/zeroshield/` e il config si crea solo se manca.
 
 ## [0.0.43] — 2026-12-29
 
