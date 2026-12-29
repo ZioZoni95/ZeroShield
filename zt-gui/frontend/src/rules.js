@@ -38,19 +38,23 @@ export function createRulesView(d) {
         const c = choice || {};
         const allow = {};
         Object.entries(c.allow_extra || {}).forEach(([k, v]) => { allow[k] = new Set(v || []); });
+        const dirs = {};
+        Object.entries(c.allow_dirs || {}).forEach(([k, v]) => { dirs[k] = new Set(v || []); });
         const removed = {};
         Object.entries(c.remove_allow || {}).forEach(([k, v]) => { removed[k] = new Set(v || []); });
         const my = (c.extra_rules || []).map(r => ({name: r.name, paths: [...(r.paths || [])], allow: [...(r.allow || [])], deny_write: !!r.deny_write, mode: r.mode || ''}));
-        return {enable: new Set(c.enable_groups || []), disable: new Set(c.disable_rules || []), allow, removed, my, modes: {...(c.rule_modes || {})}};
+        return {enable: new Set(c.enable_groups || []), disable: new Set(c.disable_rules || []), allow, dirs, removed, my, modes: {...(c.rule_modes || {})}};
     }
     function norm(dr) {
         const allow = {}, removed = {};
         Object.keys(dr.allow).sort().forEach(k => { if (dr.allow[k].size) allow[k] = [...dr.allow[k]].sort(); });
         Object.keys(dr.removed).sort().forEach(k => { if (dr.removed[k].size) removed[k] = [...dr.removed[k]].sort(); });
+        const dirs = {};
+        Object.keys(dr.dirs).sort().forEach(k => { if (dr.dirs[k].size) dirs[k] = [...dr.dirs[k]].sort(); });
         const modes = {};
         Object.keys(dr.modes).sort().forEach(k => { if (dr.modes[k]) modes[k] = dr.modes[k]; });
         const my = [...dr.my].sort((a, b) => a.name < b.name ? -1 : 1);
-        return JSON.stringify({e: [...dr.enable].sort(), d: [...dr.disable].sort(), a: allow, r: removed, m: modes, x: my});
+        return JSON.stringify({e: [...dr.enable].sort(), d: [...dr.disable].sort(), a: allow, f: dirs, r: removed, m: modes, x: my});
     }
     const dirty = () => !!(model && draft && norm(draft) !== norm(draftFrom(model.choice)));
     function choiceOut() {
@@ -58,9 +62,11 @@ export function createRulesView(d) {
         Object.keys(draft.allow).forEach(k => { if (draft.allow[k].size) allow[k] = [...draft.allow[k]].sort(); });
         const removed = {};
         Object.keys(draft.removed).forEach(k => { if (draft.removed[k].size) removed[k] = [...draft.removed[k]].sort(); });
+        const dirs = {};
+        Object.keys(draft.dirs).forEach(k => { if (draft.dirs[k].size) dirs[k] = [...draft.dirs[k]].sort(); });
         const modes = {};
         Object.keys(draft.modes).forEach(k => { if (draft.modes[k]) modes[k] = draft.modes[k]; });
-        return {enable_groups: [...draft.enable].sort(), disable_rules: [...draft.disable].sort(), allow_extra: allow,
+        return {enable_groups: [...draft.enable].sort(), disable_rules: [...draft.disable].sort(), allow_extra: allow, allow_dirs: dirs,
             remove_allow: removed, rule_modes: modes,
             extra_rules: draft.my.map(r => ({name: r.name, paths: r.paths, allow: r.allow, deny_write: !!r.deny_write, mode: r.mode || ''}))};
     }
@@ -78,10 +84,11 @@ export function createRulesView(d) {
     // Il programma `p` (esito di CheckProgram o voce del catalogo) e' autorizzato per la regola?
     // Una voce per NOME conta solo se il binario e' affidabile: il demone la risolve con il suo
     // PATH e scarta quelli che l'utente puo' modificare.
+    const inDraft = (rule, path) => !!((draft.allow[rule] && draft.allow[rule].has(path)) || (draft.dirs[rule] && draft.dirs[rule].has(path)));
     function allowedFor(g, p) {
         const path = p.alt || p.path;
         if (!path) return false;
-        if (draft.allow[g.name] && draft.allow[g.name].has(path)) return true;
+        if (inDraft(g.name, path)) return true;
         return (g.allow || []).some(a => !isRemoved(g.name, a) && (a === path || (a === baseName(path) && (p.trusted || !!p.alt))));
     }
     const isRemoved = (rule, a) => !!(draft.removed[rule] && (draft.removed[rule].has(a) || draft.removed[rule].has(baseName(a))));
@@ -97,7 +104,7 @@ export function createRulesView(d) {
         const path = p.alt || p.path;
         rules.forEach(n => { (draft.allow[n] = draft.allow[n] || new Set()).add(path); });
     }
-    function revoke(rule, path) { if (draft.allow[rule]) draft.allow[rule].delete(path); }
+    function revoke(rule, path) { [draft.allow, draft.dirs].forEach(m => { if (m[rule]) m[rule].delete(path); }); }
 
     async function load() {
         if (loading) return;
@@ -132,7 +139,8 @@ export function createRulesView(d) {
             const gone = isRemoved(g.name, a);
             return `<span class="rl-chip${gone ? ' gone' : ''}" title="${gone ? 'Tolto: non può più leggere questo segreto' : esc(a)}">${esc(baseName(a))}${model.manual ? '' : `<button class="rl-x" data-rm="${esc(g.name)}" data-path="${esc(a)}" aria-label="${gone ? 'Rimetti' : 'Togli'} ${esc(baseName(a))}">${gone ? '↺' : '✕'}</button>`}</span>`;
         }).join('') +
-            extra.map(a => `<span class="rl-chip add" title="${esc(a)}">${esc(baseName(a))}<button class="rl-x" data-revoke="${esc(g.name)}" data-path="${esc(a)}" aria-label="Togli ${esc(baseName(a))}">✕</button></span>`).join('');
+            extra.map(a => `<span class="rl-chip add" title="${esc(a)}">${esc(baseName(a))}<button class="rl-x" data-revoke="${esc(g.name)}" data-path="${esc(a)}" aria-label="Togli ${esc(baseName(a))}">✕</button></span>`).join('') +
+            [...(draft.dirs[g.name] || [])].map(a => `<span class="rl-chip add" title="${esc(a)} — fidato anche dopo una ricompilazione">${esc(baseName(a))} ↻<button class="rl-x" data-revoke="${esc(g.name)}" data-path="${esc(a)}" aria-label="Togli ${esc(baseName(a))}">✕</button></span>`).join('');
         return `<div class="rl-card${on ? '' : ' off'}">
           <div class="rl-head">
             <label class="sw"><input type="checkbox" data-grp="${esc(g.id)}" ${on ? 'checked' : ''} ${model.manual ? 'disabled' : ''}><span class="sw-t"></span></label>
@@ -178,7 +186,7 @@ export function createRulesView(d) {
         if (!t.found) { badge = '<span class="rl-b none">non installato</span>'; }
         else if (done) {
             badge = '<span class="rl-b ok">✓ autorizzato</span>';
-            const mine = rules.filter(g => draft.allow[g.name] && draft.allow[g.name].has(t.alt || t.path));
+            const mine = rules.filter(g => inDraft(g.name, t.alt || t.path));
             if (mine.length) act = `<button class="rl-btn ghost" data-undo="${esc(t.id)}">Togli</button>`;
             // Autorizzata la copia protetta, ma il terminale lancia ancora l'altra: ZeroShield
             // continuerebbe a bloccarla (visto con oh-my-posh e k9s). Lo si dice subito.
@@ -242,10 +250,10 @@ export function createRulesView(d) {
         let act = '<span class="rl-d">controllo…</span>';
         if (!g) act = `<span class="rl-d">regola ${esc(s.rule)} non modificabile da qui</span>`;
         else if (p) {
-            if (allowedFor(g, p) || (draft.allow[g.name] && draft.allow[g.name].has(s.exe))) act = '<span class="rl-b ok">✓ autorizzato</span>';
+            if (allowedFor(g, p) || inDraft(g.name, s.exe)) act = '<span class="rl-b ok">✓ autorizzato</span>';
             else if (p.ok) act = `<button class="rl-btn" data-seen-auth="${i}">Autorizza</button>`;
             else if (p.alt) act = `<button class="rl-btn" data-seen-auth="${i}">Autorizza la copia protetta</button>`;
-            else if (p.fix) act = `<button class="rl-btn" data-seen-trust="${i}">Rendi affidabile</button>`;
+            else if (p.fix) act = `<button class="rl-btn" data-seen-trust="${i}">Rendi affidabile</button> <button class="rl-btn" data-seen-dir="${i}" title="Resta valido dopo una ricompilazione, ma è una fiducia più debole">Fidati del file</button>`;
             else act = `<span class="rl-b no" title="${esc(p.why || p.trust_err || '')}">non autorizzabile</span><div class="rl-help">${esc(p.why || p.trust_err || 'programma non adatto')}</div>`;
         }
         return `<div class="rl-tool"><div class="rl-tl"><b>${esc(name)}</b> <span class="rl-d">ha letto «${esc(g ? label(g) : s.rule)}» ${s.n} ${s.n === 1 ? 'volta' : 'volte'}${s.blocked ? ` (${s.blocked} bloccat${s.blocked === 1 ? 'a' : 'e'})` : ''}</span>
@@ -284,7 +292,7 @@ export function createRulesView(d) {
                 seen++;
                 const p = (progCache.get(s.exe) || {}).v;
                 if (!p) { pending++; return; }
-                if (!(g && (allowedFor(g, p) || (draft.allow[rule] && draft.allow[rule].has(s.exe))))) pending++;
+                if (!(g && (allowedFor(g, p) || inDraft(rule, s.exe)))) pending++;
             });
             const enf = modeOf(rule) === 'enforce';
             let html = '';
@@ -308,7 +316,7 @@ export function createRulesView(d) {
             total++;
             const p = (progCache.get(s.exe) || {}).v;
             if (!p) return;
-            if (allowedFor(g, p) || (draft.allow[g.name] && draft.allow[g.name].has(s.exe))) return;
+            if (allowedFor(g, p) || inDraft(g.name, s.exe)) return;
             if (p.ok || p.alt) ready.push(i);
             else if (p.fix) fixable.push(i);
             else impossible.push(i);
@@ -387,6 +395,12 @@ export function createRulesView(d) {
             const a = base.allow[r] || new Set(), b = draft.allow[r] || new Set();
             [...b].filter(x => !a.has(x)).forEach(x => out.push(`Autorizzi «${baseName(x)}» per «${labelOfRule(r)}»`));
             [...a].filter(x => !b.has(x)).forEach(x => out.push(`Togli «${baseName(x)}» da «${labelOfRule(r)}»`));
+        });
+        const fr = new Set([...Object.keys(base.dirs), ...Object.keys(draft.dirs)]);
+        fr.forEach(r => {
+            const a = base.dirs[r] || new Set(), b = draft.dirs[r] || new Set();
+            [...b].filter(x => !a.has(x)).forEach(x => out.push(`Ti fidi di «${baseName(x)}» per «${labelOfRule(r)}», anche dopo una ricompilazione`));
+            [...a].filter(x => !b.has(x)).forEach(x => out.push(`Non ti fidi più di «${baseName(x)}» per «${labelOfRule(r)}»`));
         });
         return out;
     }
@@ -502,6 +516,14 @@ export function createRulesView(d) {
                 const s = seenCache[+b.dataset.seenAuth], p = prog(s.exe);
                 if (!s || !p) return;
                 authorize([s.rule], p);
+                render(true);
+            };
+        });
+        root.querySelectorAll('[data-seen-dir]').forEach(b => {
+            b.onclick = () => {
+                const s = seenCache[+b.dataset.seenDir];
+                if (!s) return;
+                (draft.dirs[s.rule] = draft.dirs[s.rule] || new Set()).add(s.exe);
                 render(true);
             };
         });
@@ -727,8 +749,16 @@ export function createRulesView(d) {
         if (!groupByName(rule)) { toast('La protezione «' + rule + '» non si modifica da qui.', true); return; }
         let p = await api.CheckProgram(exe);
         if (!p.ok && !p.alt && !p.fix) { toast(p.why || p.trust_err || 'Programma non autorizzabile.', true); return; }
-        if (!p.ok && !p.alt) { p = await trust(exe); if (!p || !p.ok) return; }
-        authorize([rule], p);
+        if (!p.ok && !p.alt) {
+            // Programma tuo (si ricompila, vive nella home): la copia protetta si romperebbe a ogni build.
+            const yes = await confirmDialog({
+                title: 'Fidarti di questo file?',
+                body: `<span class="rl-mono">${esc(exe)}</span> è un tuo file. ZeroShield lo autorizzerà per «${esc(labelOfRule(rule))}» <b>anche dopo una ricompilazione</b>. È una fiducia più debole di un programma di root: un programma ostile con i tuoi permessi che riscrive quel file ne approfitterebbe.`,
+                ok: 'Fidati',
+            });
+            if (!yes) return;
+            (draft.dirs[rule] = draft.dirs[rule] || new Set()).add(exe);
+        } else authorize([rule], p);
         await apply();
     }
 

@@ -52,8 +52,11 @@ type Choice struct {
 	DisableRules []string            `yaml:"disable_rules,omitempty" json:"disable_rules"`
 	AllowExtra   map[string][]string `yaml:"allow_extra,omitempty" json:"allow_extra"`
 	RemoveAllow  map[string][]string `yaml:"remove_allow,omitempty" json:"remove_allow"`
-	RuleModes    map[string]string   `yaml:"rule_modes,omitempty" json:"rule_modes"`
-	ExtraRules   []CustomRule        `yaml:"extra_rules,omitempty" json:"extra_rules"`
+	// AllowDirs: file o cartelle dell'utente di cui ci si fida anche dopo una ricompilazione (config.AllowDirs).
+	// Mai nel profilo condiviso: sono percorsi personali.
+	AllowDirs  map[string][]string `yaml:"allow_dirs,omitempty" json:"allow_dirs"`
+	RuleModes  map[string]string   `yaml:"rule_modes,omitempty" json:"rule_modes"`
+	ExtraRules []CustomRule        `yaml:"extra_rules,omitempty" json:"extra_rules"`
 	// Interface: interfacce su cui agganciare il filtro di rete (lista csv, come la chiave `interface` del config).
 	// Vuoto = automatica (la rete in uso).
 	Interface string `yaml:"interface,omitempty" json:"interface"`
@@ -66,7 +69,7 @@ type Choice struct {
 // Empty: nessuna scelta (il blocco non serve).
 func (c Choice) Empty() bool {
 	return len(c.EnableGroups) == 0 && len(c.DisableRules) == 0 && len(c.AllowExtra) == 0 &&
-		len(c.RemoveAllow) == 0 && len(c.RuleModes) == 0 && len(c.ExtraRules) == 0 && c.Interface == "" &&
+		len(c.AllowDirs) == 0 && len(c.RemoveAllow) == 0 && len(c.RuleModes) == 0 && len(c.ExtraRules) == 0 && c.Interface == "" &&
 		c.BlockPoisoning == nil && c.Canary == nil
 }
 
@@ -103,6 +106,14 @@ func normalize(c Choice) Choice {
 				out.AllowExtra = map[string][]string{}
 			}
 			out.AllowExtra[rule] = u
+		}
+	}
+	for rule, dirs := range c.AllowDirs {
+		if u := uniq(dirs); len(u) > 0 {
+			if out.AllowDirs == nil {
+				out.AllowDirs = map[string][]string{}
+			}
+			out.AllowDirs[rule] = u
 		}
 	}
 	for rule, exes := range c.RemoveAllow {
@@ -170,6 +181,16 @@ func validate(c Choice) error {
 		for _, e := range exes {
 			if !strings.HasPrefix(e, "/") || strings.ContainsAny(e, "*?[\x00\n\r\t") || e != filepath.Clean(e) {
 				return fmt.Errorf("%q: serve un percorso assoluto pulito, senza glob", e)
+			}
+		}
+	}
+	for rule, dirs := range c.AllowDirs {
+		if !name(rule) {
+			return fmt.Errorf("regola %q non valida", rule)
+		}
+		for _, d := range dirs {
+			if !strings.HasPrefix(d, "/") || strings.ContainsAny(d, "*?[\x00\n\r\t") || d != filepath.Clean(d) {
+				return fmt.Errorf("%q: serve un percorso assoluto pulito, senza glob", d)
 			}
 		}
 	}
@@ -256,7 +277,7 @@ func hasManualKeys(rest string) bool {
 	if err := yaml.Unmarshal([]byte(rest), &m); err != nil {
 		return false // il file e' rotto per altri motivi: lo diranno il parser del demone e Apply
 	}
-	for _, k := range []string{"allow_extra", "disable_rules", "enable_groups", "remove_allow", "rule_modes"} {
+	for _, k := range []string{"allow_extra", "disable_rules", "enable_groups", "remove_allow", "rule_modes", "allow_dirs"} {
 		if _, ok := m[k]; ok {
 			return true
 		}

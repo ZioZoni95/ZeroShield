@@ -2,6 +2,11 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.42] — 2026-12-29
+
+- **Fiducia per file dalla GUI**: `allow_dirs` entra nel blocco gestito (`Choice.AllowDirs`). In Regole, «Fidati del file» per un programma tuo; in Eventi, «Consenti…» lo propone (con avviso sul rischio) invece della copia protetta, che si romperebbe a ogni build. Si vede e si toglie dai programmi della regola (↻). Un profilo importato non porta né toglie questi percorsi.
+- **Migrazione**: un `allow_dirs` scritto a mano fuori dal blocco ora conta come «scritto a mano» (la GUI delle regole resta in sola lettura): va spostato dentro il blocco.
+
 ## [0.0.41] — 2026-12-04
 
 - **`allow_dirs`** (a mano nel config): una regola può fidarsi degli eseguibili dell'utente in una cartella della home (2 livelli, `.git` e `node_modules` esclusi, niente collegamenti simbolici, la home intera è rifiutata). Il demone li ricalcola a ogni rescan e a ogni nuovo file nella cartella, quindi una ricompilazione non richiede di rifare «Consenti». Questi binari restano fuori dal controllo sulle librerie. Più debole di un binario di root: documentato in README.

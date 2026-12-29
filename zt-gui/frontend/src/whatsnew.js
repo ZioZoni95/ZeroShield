@@ -5,6 +5,13 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.42': {
+        title: 'Novità della versione 0.0.42',
+        items: [
+            ['Meno falsi blocchi per i tuoi programmi', 'In Regole un programma tuo (che ricompili o che si aggiorna da solo) ha il pulsante «Fidati del file»; «Consenti…» in Eventi lo propone da solo. Resta valido dopo una ricompilazione.'],
+        ],
+        note: 'È una fiducia più debole di un programma di root. Se avevi scritto `allow_dirs` a mano nel config, spostala nel blocco gestito.',
+    },
     '0.0.41': {
         title: 'Novità della versione 0.0.41',
         items: [

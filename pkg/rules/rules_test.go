@@ -427,3 +427,27 @@ func TestModelFeaturesFromConfig(t *testing.T) {
 		t.Errorf("funzioni dopo la scelta inattese: %+v", m.Features)
 	}
 }
+
+func TestAllowDirsRoundTripAndManual(t *testing.T) {
+	c := Choice{AllowDirs: map[string][]string{"cloud-creds": {"/home/u/.local/bin/tool", "/home/u/.local/bin/tool"}}}
+	out, err := Apply("mode: enforce\n", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Parse(out)
+	if err != nil || len(got.AllowDirs["cloud-creds"]) != 1 || got.AllowDirs["cloud-creds"][0] != "/home/u/.local/bin/tool" {
+		t.Fatalf("giro andata e ritorno: %+v %v", got, err)
+	}
+	if _, err := Parse("mode: enforce\nallow_dirs:\n  cloud-creds: [/home/u/x]\n"); err != ErrManual {
+		t.Errorf("allow_dirs a mano doveva dare ErrManual, dato %v", err)
+	}
+	for _, bad := range []string{"relativo/x", "/home/u/*", "/home/u/../x"} {
+		if _, err := Render(Choice{AllowDirs: map[string][]string{"cloud-creds": {bad}}}); err == nil {
+			t.Errorf("%q doveva essere rifiutato", bad)
+		}
+	}
+	// Un profilo importato non porta ne' toglie i percorsi personali.
+	if m := mergeChoice(c, Choice{}, true); len(m.AllowDirs) != 1 {
+		t.Errorf("replace ha perso allow_dirs: %+v", m)
+	}
+}

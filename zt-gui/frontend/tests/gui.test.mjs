@@ -124,6 +124,7 @@ await page.addInitScript((status) => {
     'keepassxc': prog('keepassxc', '/usr/bin/keepassxc'),
     'miotool': prog('miotool', '/home/u/.local/bin/miotool', { trusted: false, ok: false, fix: 'sudo install ...', trust_err: 'appartiene a uid 1000' }),
     '/usr/local/bin/lazygit': prog('lazygit', '/usr/local/bin/lazygit'),
+    '/home/u/.local/bin/miotool': prog('miotool', '/home/u/.local/bin/miotool', { trusted: false, ok: false, fix: 'sudo install ...', trust_err: 'appartiene a uid 1000' }),
   };
   window.__trustResult = {
     '/home/linuxbrew/.linuxbrew/Cellar/k9s/0.51.0/bin/k9s': prog('k9s', '/usr/local/bin/k9s'),
@@ -695,6 +696,14 @@ check('regole: l\'indicatore dice cosa manca prima di Enforce', rlGuide.includes
 await page.click('#rl-bulk-seen');
 check('regole: "Autorizza i pronti" mette il programma in bozza', (await page.textContent('.rl-bar')).includes('1 modifica'));
 check('regole: con solo cat non autorizzabile non si promette il via libera', !(await page.textContent('#rl-guide')).includes('Vai a Configurazione'));
+await page.click('#rl-cancel');
+
+// Programma tuo (si ricompila): «Fidati del file» lo mette in bozza come fiducia per file
+await page.evaluate(() => window.__emit('shield:event', { time: '2026-10-05T10:03:00Z', action: 'blocked', pid: 900, comm: 'miotool', exe: '/home/u/.local/bin/miotool', rule: 'cloud-creds', inode: 8 }));
+await page.waitForSelector('[data-seen-dir]');
+await page.click('[data-seen-dir]');
+check('regole: «Fidati del file» mette il file in bozza', (await page.textContent('.rl-bar')).includes('1 modifica'));
+check('regole: il file fidato compare tra i programmi della regola', (await page.locator('.rl-chip.add', { hasText: 'miotool' }).count()) > 0);
 await page.click('#rl-cancel');
 
 // Un altro programma: controllo con esito spiegato

@@ -275,7 +275,7 @@ sconosciute sono **rifiutate** (un refuso non passa in silenzio). Il pacchetto i
 | `block_poisoning` | `true` | drop LLMNR/mDNS/NBT-NS in ingresso |
 | `block_subnets` | — | CIDR IPv4 da scartare in XDP |
 | `rules` / `extra_rules` | dal profilo | `name`, `paths` (relativi alla home o assoluti, glob, directory ricorsive), `allow` (nomi o percorsi assoluti, mai vuota), `deny_write`, `mode` (`audit`/`enforce`, vuoto = modalità globale). Massimo 255 regole |
-| `allow_dirs` | — | **a mano, non dalla GUI**: `regola: [cartelle]` dentro la home. Ogni eseguibile dell'utente in quella cartella (fino a 2 livelli) è autorizzato per quella regola, anche dopo una ricompilazione (serve per i progetti che compili di continuo). **Più debole** di un binario di root: un programma ostile con i tuoi permessi che scrive lì dentro passa. Esempio: `allow_dirs: {cloud-creds: [/home/tu/Projects/app]}` |
+| `allow_dirs` | — | `regola: [file o cartelle]` dentro la home. Ogni eseguibile dell'utente in quel file o cartella (fino a 2 livelli) è autorizzato per quella regola, anche dopo una ricompilazione (progetti che compili di continuo). **Più debole** di un binario di root: un programma ostile con i tuoi permessi che scrive lì dentro passa. Dalla 0.0.42 lo gestisce la GUI («Fidati del file» in Regole, «Consenti…» in Eventi); se l'hai scritta a mano fuori dal blocco gestito, la GUI la tratta come «scritta a mano» e va spostata nel blocco |
 | `allow_extra` / `remove_allow` / `disable_rules` / `enable_groups` / `rule_modes` | — | ritocchi alle regole del profilo senza riscriverle: binari in più (**solo percorsi assoluti**) o tolti, regole da togliere, gruppi da aggiungere (`ssh`·`cloud`·`tokens`·`gpg`·`browsers`), modalità `audit`/`enforce` per singola regola. Li gestisce la GUI (anche `extra_rules` per le protezioni personali) |
 | `canary.*` | spento | `enabled`, `dirs`, `names`, `burst_count`, `burst_secs`, `exclude_exe`, `allow_exe` |
 | `vpn.*` | spento | `enabled`, `endpoint` (IP:porta, mai un nome host), `tunnel`, `block_dhcp`, `allow_lan` |
@@ -481,7 +481,7 @@ di prova: scrivere un hook in più su `file_permission` o cambiare la chiave dei
   così come sono: serve la copia protetta («Rendi affidabile») e poi lanciare quella.
 * `allow_dirs` (0.0.41) evita di rifare «Consenti» a ogni ricompilazione, ma fida di **ogni** eseguibile dell'utente in quella
   cartella: un programma ostile con i tuoi permessi che vi scrive passa. Provato dal vivo su un progetto (2026-12-04);
-  non c'è nella GUI, si scrive a mano; la finestra tra build e rescan non è misurata.
+  dalla 0.0.42 si gestisce dalla GUI; la finestra tra build e rescan non è misurata.
 * Scheda Regole e `config-apply` provati con `pkexec` su un solo PC; l'icona nella barra mostra solo
   ciò che il demone dichiara, non verifica il blocco reale dei file.
 
