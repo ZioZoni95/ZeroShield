@@ -56,6 +56,9 @@ func (r *radar) update(v4 []xdp.SourceStat, v6 []xdp.SourceStat6, inbound []xdp.
 		at(xdp.IPString6(s.IP)).poison = s.Poison
 	}
 	for _, s := range inbound {
+		if s.Allowed {
+			continue // il radar conta cio' che viene scartato
+		}
 		at(s.IP).inbound += uint32(s.Count)
 	}
 	now := r.now()

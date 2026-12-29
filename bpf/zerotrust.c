@@ -226,6 +226,8 @@ static __always_inline void count_drop(__u32 saddr, int reason) {
 struct scan_stat {
     __u64 start_ns;
     __u64 ports;
+    __u8  mac[6]; // scheda da cui arriva l'ultima sonda (il router, se la sorgente e' su un'altra rete)
+    __u16 pad;
 };
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
@@ -234,15 +236,17 @@ struct {
     __type(value, struct scan_stat);
 } xdp_scan SEC(".maps");
 
-static __always_inline void count_probe(__u32 saddr, __u16 dport) {
+static __always_inline void count_probe(__u32 saddr, __u16 dport, struct ethhdr *eth) {
     __u64 now = bpf_ktime_get_ns();
     __u64 bit = 1ULL << (((__u32)dport * 2654435761U) >> 26); // 6 bit alti: porte vicine finiscono in bit diversi
     struct scan_stat *st = bpf_map_lookup_elem(&xdp_scan, &saddr);
     if (st && now - st->start_ns < SCAN_WINDOW_NS) {
         st->ports |= bit;
+        __builtin_memcpy(st->mac, eth->h_source, 6);
         return;
     }
     struct scan_stat init = { .start_ns = now, .ports = bit };
+    __builtin_memcpy(init.mac, eth->h_source, 6);
     bpf_map_update_elem(&xdp_scan, &saddr, &init, BPF_ANY);
 }
 
@@ -412,15 +416,18 @@ struct {
     __type(value, __u32);
 } allow_inbound SEC(".maps");
 
-// Chi e' stato bloccato e su quale porta. IPv4 come ::ffff:a.b.c.d: una mappa sola per le due famiglie.
+// Chi ha bussato con il blocco attivo e su quale porta: fermato, o entrato grazie ad allow_inbound (chi ruba un indirizzo
+// ammesso passa, quindi deve almeno lasciare traccia). IPv4 come ::ffff:a.b.c.d: una mappa sola per le due famiglie.
 struct inbound_key {
     __u8  addr[16];
     __u16 port; // host order
-    __u16 pad;
+    __u16 allowed; // 1 = ammesso da allow_inbound
 };
 struct inbound_stat {
     __u64 count;
     __u64 last_ns;
+    __u8  mac[6];
+    __u16 pad;
 };
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
@@ -431,23 +438,24 @@ struct {
 
 // 1 = la connessione va scartata (e contata). Chiamare solo per un TCP senza ACK ne' RST: e' chi bussa da fuori, mai la
 // risposta a una connessione aperta da questo PC. Non serve quindi tenere lo stato delle connessioni.
-static __always_inline int drop_inbound(struct inbound_key *k) {
+static __always_inline int drop_inbound(struct inbound_key *k, struct ethhdr *eth) {
     if (!setting(SETTING_INBOUND, 0))
         return 0;
     struct inbound_allow who = { .prefixlen = 32 + 128, .port = k->port };
     __builtin_memcpy(who.addr, k->addr, 16);
-    if (bpf_map_lookup_elem(&allow_inbound, &who))
-        return 0;
+    k->allowed = bpf_map_lookup_elem(&allow_inbound, &who) ? 1 : 0;
     __u64 now = bpf_ktime_get_ns();
     struct inbound_stat *st = bpf_map_lookup_elem(&xdp_inbound, k);
     if (st) {
         __sync_fetch_and_add(&st->count, 1);
         st->last_ns = now;
+        __builtin_memcpy(st->mac, eth->h_source, 6);
     } else {
         struct inbound_stat init = { .count = 1, .last_ns = now };
+        __builtin_memcpy(init.mac, eth->h_source, 6);
         bpf_map_update_elem(&xdp_inbound, k, &init, BPF_ANY);
     }
-    return 1;
+    return !k->allowed;
 }
 
 // Prototipo: check_access e' definito dopo file_open ma usato da esso.
@@ -542,7 +550,7 @@ int xdp_shield(struct xdp_md *ctx) {
             struct inbound_key k6 = {};
             __builtin_memcpy(k6.addr, &ip6->saddr, 16);
             k6.port = ((__u16)tcp6[2] << 8) | tcp6[3];
-            return drop_inbound(&k6) ? XDP_DROP : XDP_PASS;
+            return drop_inbound(&k6, eth) ? XDP_DROP : XDP_PASS;
         }
         if (nexthdr != IPPROTO_UDP) // catena oltre il limite: con il blocco attivo non deve essere una scappatoia
             return setting(SETTING_INBOUND, 0) ? XDP_DROP : XDP_PASS;
@@ -634,8 +642,8 @@ int xdp_shield(struct xdp_md *ctx) {
                 k4.port = ((__u16)tcp[2] << 8) | tcp[3];
                 __u32 src;
                 __builtin_memcpy(&src, &ip->saddr, 4);
-                count_probe(src, k4.port); // prima del blocco: una scansione si segnala anche se viene fermata
-                if (drop_inbound(&k4))
+                count_probe(src, k4.port, eth); // prima del blocco: una scansione si segnala anche se viene fermata
+                if (drop_inbound(&k4, eth))
                     return XDP_DROP;
             }
         }

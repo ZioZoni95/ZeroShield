@@ -377,13 +377,23 @@ func TestXDPBlockInbound(t *testing.T) {
 		}
 	}
 	// Chiave IPv4 = ::ffff:10.1.2.3, porta: 3 casi bloccati contati x 2 giri.
-	key := struct {
-		Addr      [16]byte
-		Port, Pad uint16
-	}{Addr: [16]byte{10: 0xff, 11: 0xff, 12: 10, 13: 1, 14: 2, 15: 3}, Port: 5100}
-	var v struct{ Count, LastNs uint64 }
-	if err := objs.XdpInbound.Lookup(key, &v); err != nil || v.Count != 6 {
-		t.Errorf("contatore dei bloccati = %d (%v), atteso 6", v.Count, err)
+	type inKey struct {
+		Addr          [16]byte
+		Port, Allowed uint16
+	}
+	key := inKey{Addr: [16]byte{10: 0xff, 11: 0xff, 12: 10, 13: 1, 14: 2, 15: 3}, Port: 5100}
+	var v struct {
+		Count, LastNs uint64
+		MAC           [6]byte
+		Pad           uint16
+	}
+	if err := objs.XdpInbound.Lookup(key, &v); err != nil || v.Count != 6 || v.MAC != [6]byte{0x04} {
+		t.Errorf("bloccati = %d, scheda %x (%v), attesi 6 e 04:00:00:00:00:00", v.Count, v.MAC, err)
+	}
+	// Chi entra con allow_inbound lascia traccia a parte.
+	key.Port, key.Allowed = 5200, 1
+	if err := objs.XdpInbound.Lookup(key, &v); err != nil || v.Count != 2 || v.MAC != [6]byte{0x04} {
+		t.Errorf("ammessi = %d, scheda %x (%v), attesi 2", v.Count, v.MAC, err)
 	}
 }
 
@@ -398,7 +408,11 @@ func TestXDPCountsTCPProbes(t *testing.T) {
 	}
 	src := [4]byte{10, 1, 2, 3} // sorgente usata da ip4()
 	ports := func() int {
-		var v struct{ StartNs, Ports uint64 }
+		var v struct {
+			StartNs, Ports uint64
+			MAC            [6]byte
+			Pad            uint16
+		}
 		if err := objs.XdpScan.Lookup(src, &v); err != nil {
 			return 0
 		}

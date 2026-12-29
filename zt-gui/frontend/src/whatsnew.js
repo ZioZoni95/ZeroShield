@@ -5,6 +5,15 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.48': {
+        title: 'Novità della versione 0.0.48',
+        items: [
+            ['Chi bussa: più indizi', 'Blocchi in ingresso e scansioni mostrano anche la scheda di rete (indirizzo MAC) e il produttore.'],
+            ['Vedi anche chi entra', 'Le connessioni ammesse da «Chi può entrare» compaiono in Eventi.'],
+            ['Possibile indirizzo rubato', 'Se lo stesso indirizzo arriva da un’altra scheda di rete entro un’ora, ricevi un avviso.'],
+        ],
+        note: 'Sono indizi: anche il MAC si può falsificare. Solo una chiave (Dispositivi fidati) dimostra chi è.',
+    },
     '0.0.47': {
         title: 'Novità della versione 0.0.47',
         items: [

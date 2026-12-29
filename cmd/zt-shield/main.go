@@ -451,7 +451,9 @@ Opzioni:
 			case <-radarTick.C:
 				netAlerts(nw.Scans(xdp.ReadScans(objs.XdpScan)))
 				netAlerts(nw.Gateway())
-				netAlerts(nw.Inbound(xdp.ReadInbound(objs.XdpInbound)))
+				inbound := xdp.ReadInbound(objs.XdpInbound)
+				netAlerts(nw.Inbound(inbound))
+				netAlerts(nw.Devices(inbound))
 				changed := refreshRadar(false)
 				netAlerts(nw.Dropped(rad.takeFresh()))
 				if changed {

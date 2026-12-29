@@ -2,6 +2,12 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.48] — 2026-12-29
+
+- **Più indizi su chi bussa**: blocchi in ingresso e scansioni riportano il MAC e il produttore (dall'elenco di systemd, nessuna richiesta in rete). Se la sorgente è su un'altra rete lo dice: il MAC visibile sarebbe quello del router.
+- **Ingressi ammessi visibili**: con `block_inbound` attivo, chi entra grazie ad `allow_inbound` compare in Eventi (`inbound-allowed`). Prima chi si prendeva un indirizzo ammesso entrava senza lasciare traccia.
+- **Possibile indirizzo rubato** (`source-mac`): stesso IP, altra scheda entro un'ora: avviso e notifica. Solo con `block_inbound` attivo. Non blocca.
+
 ## [0.0.47] — 2026-12-29
 
 - **Dispositivi fidati via WireGuard** (`scripts/wg_devices.sh`, [`docs/DISPOSITIVI.md`](docs/DISPOSITIVI.md)): ogni dispositivo ha una chiave sua e raggiunge solo le porte che gli dai, comprese quelle pubblicate da Docker. Un dispositivo tolto non entra più. Le regole entrano prima del tunnel: se non si caricano, il tunnel non parte. Spento finché non lo accendi.

@@ -204,6 +204,8 @@ nome con cui lo chiami.
 * **Connessioni in ingresso (`block_inbound`, spento di default).** Scarta i TCP che aprono una connessione verso il PC, su IPv4 e
   IPv6 e prima di Docker, quindi anche verso le porte pubblicate dai container. Le connessioni aperte dal PC non cambiano.
   `allow_inbound` dice chi entra lo stesso: una porta per tutti (`22`) o solo per un indirizzo o una rete (`22@192.0.2.5`).
+* **Chi bussa.** Blocchi e scansioni riportano MAC e produttore della scheda; con `block_inbound` compaiono anche gli ingressi ammessi, e un
+  avviso se lo stesso indirizzo arriva da un'altra scheda. Sono indizi: IP e MAC si falsificano.
 * **Segnali di intrusione.** Avvisa se qualcuno scansiona le porte, se l'indirizzo hardware del gateway cambia senza cambiare rete
   (possibile ARP spoofing) o se un programma apre una porta verso la rete. Avvisa e basta: un indirizzo si falsifica, e una lista nera
   automatica potrebbe chiudere fuori il tuo router.

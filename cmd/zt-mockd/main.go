@@ -38,7 +38,7 @@ var script = []ipc.WireEvent{
 	{Action: "egress", PID: 6188, Comm: "python3", Exe: "/usr/bin/python3.12", Rule: "ssh-keys", Dest: "203.0.113.9:443", Scope: "internet"},
 	{Action: "net", Rule: "port-scan", Dest: "192.168.100.66", Detail: "ha provato almeno 31 porte diverse di questo PC in un minuto"},
 	{Action: "net", Rule: "gateway-mac", Dest: "192.168.100.1", Detail: "su wlp1s0 l'indirizzo hardware del gateway è passato da 02:00:00:00:00:01 a 02:00:00:00:00:66 senza cambiare rete"},
-	{Action: "net", Rule: "inbound-blocked", Dest: "192.168.100.66", Detail: "connessioni in ingresso bloccate sulle porte 22, 5100"},
+	{Action: "net", Rule: "inbound-blocked", Dest: "192.168.100.66", Detail: "connessioni in ingresso bloccate sulle porte 22, 5100; scheda da:00:00:00:00:01 (indirizzo casuale o virtuale, tipico dei telefoni)"},
 	{Action: "net", Rule: "new-port", PID: 7001, Exe: "/usr/bin/python3.12", Detail: "ha aperto la porta 8000 verso la rete (0.0.0.0:8000)"},
 }
 

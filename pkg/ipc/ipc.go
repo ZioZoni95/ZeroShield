@@ -174,7 +174,7 @@ type WireEvent struct {
 	Dest  string `json:"dest,omitempty"`
 	Scope string `json:"scope,omitempty"`
 	// Detail: solo per Action "net" (segnale dalla rete, internal/netwatch): cosa e' successo, in una frase.
-	// Rule dice il tipo (port-scan | gateway-mac | new-port | inbound-blocked | source-dropped), Dest l'indirizzo coinvolto.
+	// Rule dice il tipo (port-scan | gateway-mac | new-port | inbound-blocked | inbound-allowed | source-mac | source-dropped), Dest l'indirizzo coinvolto.
 	// Con Action "egress" c'e' solo se la destinazione non e' tra quelle previste (expect_egress).
 	Detail string `json:"detail,omitempty"`
 	// Replay: evento riletto dallo storico alla connessione (non e' successo adesso). Le UI lo
@@ -199,6 +199,8 @@ func (ev WireEvent) NetNotice() (title string, ok bool) {
 		return "ZeroShield — scansione di porte", true
 	case "gateway-mac":
 		return "ZeroShield — il gateway è cambiato", true
+	case "source-mac":
+		return "ZeroShield — possibile indirizzo rubato", true
 	}
 	return "", false
 }

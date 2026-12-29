@@ -28,6 +28,8 @@ const (
 	KindGateway = "gateway-mac"
 	KindPort    = "new-port"
 	KindInbound = "inbound-blocked" // connessione dalla rete scartata da block_inbound
+	KindAllowed = "inbound-allowed" // connessione dalla rete entrata grazie ad allow_inbound
+	KindDevice  = "source-mac"      // stesso indirizzo IP, altra scheda di rete: possibile indirizzo rubato
 	KindDropped = "source-dropped"  // prima volta che XDP scarta il traffico di una sorgente
 )
 
@@ -51,6 +53,12 @@ type scanSeen struct {
 	at     time.Time
 }
 
+// caller: chi bussa. Fermati ed entrati si contano a parte: una pioggia di blocchi non deve nascondere un ingresso.
+type caller struct {
+	ip      string
+	allowed bool
+}
+
 type inboundSeen struct {
 	count uint64
 	at    time.Time
@@ -70,7 +78,9 @@ type Watcher struct {
 	gws   map[string]gateway
 	ports map[string]bool
 
-	inbound   map[string]inboundSeen
+	inbound   map[caller]inboundSeen
+	cards     map[string]cardSeen
+	addrs     func() ([]net.Addr, error)
 	dropped   []string // sorgenti nuove non ancora riferite
 	droppedAt time.Time
 }
@@ -78,7 +88,8 @@ type Watcher struct {
 func New() *Watcher { return newWatcher("/", time.Now) }
 
 func newWatcher(root string, now func() time.Time) *Watcher {
-	return &Watcher{root: root, now: now, start: now(), scans: map[string]scanSeen{}, gws: map[string]gateway{}, ports: map[string]bool{}, inbound: map[string]inboundSeen{}}
+	return &Watcher{root: root, now: now, start: now(), scans: map[string]scanSeen{}, gws: map[string]gateway{}, ports: map[string]bool{}, inbound: map[caller]inboundSeen{},
+		cards: map[string]cardSeen{}, addrs: net.InterfaceAddrs}
 }
 
 // Scans: sorgenti che hanno toccato molte porte diverse in un minuto.
@@ -105,42 +116,51 @@ func (w *Watcher) Scans(stats []xdp.ScanStat) []Alert {
 		}
 		w.scans[s.IP] = scanSeen{s.StartNs, now}
 		recent++
-		out = append(out, Alert{Kind: KindScan, Source: s.IP, Detail: fmt.Sprintf("ha provato almeno %d porte diverse di questo PC in un minuto", s.Ports)})
+		out = append(out, Alert{Kind: KindScan, Source: s.IP, Detail: fmt.Sprintf("ha provato almeno %d porte diverse di questo PC in un minuto", s.Ports) + w.card(s.IP, s.MAC)})
 	}
 	return out
 }
 
-// Inbound: connessioni bloccate da block_inbound, una riga per sorgente al massimo ogni realert.
+// Inbound: connessioni fermate da block_inbound o ammesse da allow_inbound, una riga per sorgente al massimo ogni realert.
 func (w *Watcher) Inbound(stats []xdp.InboundStat) []Alert {
 	now := w.now()
-	total, ports := map[string]uint64{}, map[string][]int{}
+	total, ports, last := map[caller]uint64{}, map[caller][]int{}, map[caller]xdp.InboundStat{}
 	for _, s := range stats {
-		total[s.IP] += s.Count
-		ports[s.IP] = append(ports[s.IP], int(s.Port))
+		c := caller{s.IP, s.Allowed}
+		total[c] += s.Count
+		ports[c] = append(ports[c], int(s.Port))
+		if s.LastNs >= last[c].LastNs {
+			last[c] = s
+		}
 	}
-	recent := 0
-	for ip, s := range w.inbound {
-		if total[ip] == 0 {
-			delete(w.inbound, ip)
+	recent := map[bool]int{}
+	for c, s := range w.inbound {
+		if total[c] == 0 {
+			delete(w.inbound, c)
 		} else if now.Sub(s.at) < realert {
-			recent++
+			recent[c.allowed]++
 		}
 	}
 	var out []Alert
-	for _, ip := range slices.Sorted(maps.Keys(total)) {
-		prev, seen := w.inbound[ip]
-		if recent >= maxScanAlerts || (seen && (prev.count == total[ip] || now.Sub(prev.at) < realert)) {
+	callers := slices.SortedFunc(maps.Keys(total), func(a, b caller) int { return strings.Compare(a.ip, b.ip) })
+	for _, c := range callers {
+		prev, seen := w.inbound[c]
+		if recent[c.allowed] >= maxScanAlerts || (seen && (prev.count == total[c] || now.Sub(prev.at) < realert)) {
 			continue
 		}
-		w.inbound[ip] = inboundSeen{total[ip], now}
-		recent++
-		p := ports[ip]
+		w.inbound[c] = inboundSeen{total[c], now}
+		recent[c.allowed]++
+		p := ports[c]
 		slices.Sort(p)
-		detail := fmt.Sprintf("connessione in ingresso bloccata sulla porta %d", p[0])
-		if len(p) > 1 {
-			detail = "connessioni in ingresso bloccate sulle porte " + list(p, 5)
+		kind, one, many := KindInbound, "connessione in ingresso bloccata sulla porta ", "connessioni in ingresso bloccate sulle porte "
+		if c.allowed {
+			kind, one, many = KindAllowed, "connessione ammessa sulla porta ", "connessioni ammesse sulle porte "
 		}
-		out = append(out, Alert{Kind: KindInbound, Source: ip, Detail: detail})
+		detail := one + strconv.Itoa(p[0])
+		if len(p) > 1 {
+			detail = many + list(p, 5)
+		}
+		out = append(out, Alert{Kind: kind, Source: c.ip, Detail: detail + w.card(c.ip, last[c].MAC)})
 	}
 	return out
 }
