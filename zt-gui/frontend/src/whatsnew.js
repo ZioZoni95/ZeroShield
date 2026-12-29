@@ -5,6 +5,15 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.43': {
+        title: 'Novità della versione 0.0.43',
+        items: [
+            ['Avvisi di intrusione dalla rete', 'ZeroShield ti avvisa se qualcuno scansiona le porte del PC, se il gateway viene sostituito da un altro dispositivo o se un programma apre una porta verso la rete. Avvisa soltanto, non blocca.'],
+            ['Pagina Rete più leggibile', 'In alto i segnali sospetti con cosa fare; le porte aperte sono raggruppate per programma e in vista restano solo quelle raggiungibili da fuori.'],
+            ['Blocchi spiegati meglio', 'In Eventi ogni blocco dice per quale protezione il programma non è autorizzato. C’è il filtro «Rete».'],
+        ],
+        note: 'In ufficio una scansione può essere un controllo dell’IT.',
+    },
     '0.0.42': {
         title: 'Novità della versione 0.0.42',
         items: [

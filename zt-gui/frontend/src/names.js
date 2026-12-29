@@ -6,5 +6,18 @@ export const FRIENDLY_RULE = {
     'dev-tokens': 'Token degli strumenti di sviluppo',
     'gpg-keys': 'Chiavi GPG',
     'browser-secrets': 'Cookie e password dei browser',
+    // Segnali dalla rete (internal/netwatch): viaggiano nello stesso campo delle protezioni.
+    'port-scan': 'Scansione di porte',
+    'gateway-mac': 'Gateway sostituito',
+    'new-port': 'Porta aperta',
 };
+// Cosa fare davanti a un segnale dalla rete. Le porte aperte da un programma locale non sono un allarme.
+export const NET_ADVICE = {
+    'port-scan': 'Qualcuno cerca servizi aperti su questo PC. In ufficio può essere un controllo di sicurezza: chiedi all’IT. Su una rete pubblica, scollegati.',
+    'gateway-mac': 'Un altro dispositivo potrebbe essersi messo in mezzo per leggere il tuo traffico. Se nessuno ha sostituito il router, scollegati o usa la VPN.',
+    'new-port': 'Normale se hai appena avviato un server o un container. Se non riconosci il programma, chiudilo.',
+};
+export const isIntrusion = e => e.action === 'net' && e.rule !== 'new-port';
+// Dopo un giorno un segnale resta in Eventi ma non tiene piu' in allarme Stato e Rete.
+export const recentIntrusions = events => (events || []).filter(e => isIntrusion(e) && Date.now() - Date.parse(e.time) < 864e5);
 export const friendlyRule = n => FRIENDLY_RULE[n] || n;

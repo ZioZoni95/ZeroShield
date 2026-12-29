@@ -13,6 +13,7 @@ package xdp
 import (
 	"fmt"
 	"log"
+	"math/bits"
 	"net"
 	"strings"
 
@@ -75,6 +76,26 @@ func ReadStats(m *ebpf.Map) []SourceStat {
 	it := m.Iterate()
 	for it.Next(&k, &v) {
 		out = append(out, SourceStat{IP: k, Poison: v.Poison, Subnet: v.Subnet, LastNs: v.LastNs})
+	}
+	return out
+}
+
+// ScanStat: sonde TCP ricevute da una sorgente nella finestra corrente (struct scan_stat in zerotrust.c).
+// Ports e' il numero minimo di porte diverse toccate, StartNs identifica la finestra.
+type ScanStat struct {
+	IP      string
+	Ports   int
+	StartNs uint64
+}
+
+// ReadScans legge le sorgenti che hanno bussato a questo PC.
+func ReadScans(m *ebpf.Map) []ScanStat {
+	var out []ScanStat
+	var k [4]byte
+	var v struct{ StartNs, Ports uint64 }
+	it := m.Iterate()
+	for it.Next(&k, &v) {
+		out = append(out, ScanStat{IP: IPString(k), Ports: bits.OnesCount64(v.Ports), StartNs: v.StartNs})
 	}
 	return out
 }

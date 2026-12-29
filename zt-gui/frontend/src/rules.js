@@ -226,7 +226,7 @@ export function createRulesView(d) {
     function seenList() {
         const m = new Map();
         (getEvents() || []).forEach(e => {
-            if (e.canary || !e.exe || !e.rule || e.rule === 'canary') return;
+            if (e.canary || e.action === 'net' || !e.exe || !e.rule || e.rule === 'canary') return;
             const k = e.rule + '\x00' + e.exe;
             const cur = m.get(k) || {rule: e.rule, exe: String(e.exe).replace(/ \(deleted\)$/, ''), n: 0, blocked: 0};
             cur.n++; if (e.action === 'blocked') cur.blocked++;

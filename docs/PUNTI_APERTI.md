@@ -65,6 +65,11 @@ Root locale, keylogger e disco non cifrato restano fuori scopo.
 - [ ] **Unit systemd**: provare `ProtectSystem=strict` e `CapabilityBoundingSet` in VM. Le direttive a basso rischio già presenti girano su un PC vero (il demone parte e resta attivo).
 - [x] ~~**L'hardening bloccava le VPN PPTP**~~ — corretto in 0.0.33 e **confermato dal vivo il 2026-11-26**. Limiti: PPTP scritte a mano (`pppd`) non rilevate; se il server cambia IP va riapplicato.
 - [ ] **«Annulla hardening»: eseguito dal vivo il 2026-12-01, ma senza stato salvato** (hardening applicato da una versione precedente: firewall spento). Salvataggio di `harden.state` e ripristino che lo usa solo con comandi finti.
+## Intrusioni dalla rete (2026-12-29)
+
+- [ ] **Da collaudare dal vivo** (0.0.43): `nmap` verso questo PC da un altro dispositivo proprio → avviso «Scansione di porte»; nessun falso avviso in una settimana d'uso in ufficio e con le VPN.
+- [ ] Scansioni IPv6, UDP e lente non viste. Blocco a scelta dell'utente di una sorgente dalla GUI: non fatto (oggi `block_subnets` a mano).
+
 ## Programmi aziendali ricompilati (2026-12-04)
 
 - [x] **`make run` di un progetto in `~/Projects` bloccato (`cloud-creds`) e `minikube` di VS Code (`dev-tokens`)** — visto in enforce: il binario ricompilato ha un inode nuovo e sta nella home, quindi non è di root. Risolto in 0.0.41 con `allow_dirs` (a mano nel config): dopo la ricompilazione nessun blocco. Costo: ogni eseguibile dell'utente in quella cartella è fidato. Dalla 0.0.42 l'opzione è nella GUI («Fidati del file»); resta aperto il tempo tra build e rescan, non misurato.

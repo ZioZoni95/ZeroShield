@@ -2,6 +2,16 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.43] — 2026-12-29
+
+Segnali di intrusione dalla rete. **Solo avvisi, nessun blocco automatico** (un IP sorgente si falsifica: un blocco automatico farebbe chiudere fuori il gateway). **Provato con test; non ancora visto con un attacco vero.**
+
+- **Scansione di porte**: XDP conta per sorgente IPv4 le porte TCP toccate da pacchetti senza ACK né RST (SYN, FIN, NULL, XMAS). Avviso da 10 porte diverse in un minuto, al massimo uno ogni 10 minuti per sorgente e 20 in tutto.
+- **Gateway sostituito** (ARP spoofing): avviso se l'indirizzo hardware del gateway cambia senza che il collegamento sia caduto.
+- **Porta aperta**: un programma apre una porta TCP verso la rete che prima non c'era (dopo 5 minuti dall'avvio). Solo in Eventi, senza notifica.
+- **GUI**: riquadro «Intrusioni» in Rete, filtro «Rete» in Eventi, testata di Stato in allerta per 24 ore; porte raggruppate per programma; testo dei blocchi corretto (diceva «non è un programma di root» anche per quelli di root); le connessioni in uscita non sono più contate come letture di segreti; «Configurazione» non è più troncata.
+- Notifica desktop per scansioni e gateway (GUI e icona); TUI: riga «RETE». Protocollo: `action: net` e campo `detail`, aggiunte compatibili.
+
 ## [0.0.42] — 2026-12-29
 
 - **Fiducia per file dalla GUI**: `allow_dirs` entra nel blocco gestito (`Choice.AllowDirs`). In Regole, «Fidati del file» per un programma tuo; in Eventi, «Consenti…» lo propone (con avviso sul rischio) invece della copia protetta, che si romperebbe a ogni build. Si vede e si toglie dai programmi della regola (↻). Un profilo importato non porta né toglie questi percorsi.

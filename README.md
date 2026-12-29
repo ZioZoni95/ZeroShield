@@ -470,6 +470,9 @@ di prova: scrivere un hook in più su `file_permission` o cambiare la chiave dei
 **Da sapere prima di `enforce`.**
 
 * Il blocco è stato visto su un solo PC e con un file finto (vedi lo stato sopra): `file_truncate`, `deny_write` e le protezioni predefinite con i programmi veri non sono stati provati.
+* **Segnali di intrusione dalla rete** (0.0.43: scansione di porte, gateway sostituito, porta aperta): avvisano e **non bloccano**.
+  Sfuggono: scansioni lente (meno di 10 porte al minuto) o distribuite, IPv6, UDP e quelle con ACK; interfacce non filtrate da XDP
+  (VPN `ppp`/`tun`); un gateway già falso all'avvio; porte aperte per meno di un rescan. Un gateway ridondato può dare un falso avviso. Non ancora visti con un attacco vero.
 * Il poisoning IPv6 con più di 6 extension header, con ESP o con un header sconosciuto passa (le catene fino a 6 header noti sono ora attraversate: 0.0.17). Il radar si aggiorna ogni ~5 secondi.
 * Il bypass del filtro di rete con pacchetti UDP IPv4 frammentati di proposito (primo frammento con MF) è corretto in 0.0.12: coperto da un test che esegue il vero programma XDP, non ancora provato con traffico frammentato vero su un kernel reale.
 * Se usi un programma da una cartella tua (es. `~/.local/bin/oh-my-posh`) e hai autorizzato la copia in `/usr/local/bin`, il blocco continua finché la shell non lancia **quella**

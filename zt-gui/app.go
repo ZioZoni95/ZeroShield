@@ -82,6 +82,11 @@ func (a *App) run() {
 		var last time.Time
 		suppressed := 0
 		notify := func(ev ipc.WireEvent) {
+			// Segnali dalla rete: pochi per costruzione (netwatch li limita), senza freno.
+			if title, ok := ev.NetNotice(); ok {
+				_ = beeep.Notify(title, notifyText(ev.Dest)+" "+notifyText(ev.Detail), "")
+				return
+			}
 			if ev.Replay || ev.Action != "blocked" {
 				return
 			}

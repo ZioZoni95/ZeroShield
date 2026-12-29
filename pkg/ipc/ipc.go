@@ -167,9 +167,27 @@ type WireEvent struct {
 	// destinazione "IP:porta" e ambito (lan | internet).
 	Dest  string `json:"dest,omitempty"`
 	Scope string `json:"scope,omitempty"`
+	// Detail: solo per Action "net" (segnale dalla rete, internal/netwatch): cosa e' successo, in una frase.
+	// Rule dice il tipo (port-scan | gateway-mac | new-port), Dest l'indirizzo coinvolto.
+	Detail string `json:"detail,omitempty"`
 	// Replay: evento riletto dallo storico alla connessione (non e' successo adesso). Le UI lo
 	// mostrano ma non lo notificano; la GUI lo scarta se l'ha gia' visto (riconnessione).
 	Replay bool `json:"replay,omitempty"`
+}
+
+// NetNotice: titolo della notifica desktop per un segnale dalla rete. ok=false se non merita una notifica: una porta
+// aperta da un programma locale resta in Eventi, chi sviluppa ne apre di continuo.
+func (ev WireEvent) NetNotice() (title string, ok bool) {
+	if ev.Action != "net" || ev.Replay {
+		return "", false
+	}
+	switch ev.Rule {
+	case "port-scan":
+		return "ZeroShield — scansione di porte", true
+	case "gateway-mac":
+		return "ZeroShield — il gateway è cambiato", true
+	}
+	return "", false
 }
 
 // envelope distingue i tipi sulla stessa connessione.
@@ -277,7 +295,7 @@ func (s *Server) UpdateStatus(st Status) {
 // Publish invia un evento a tutti i connessi (drop se pieni, mai blocco).
 func (s *Server) Publish(ev WireEvent) {
 	ev.Comm, ev.Exe, ev.Rule = SafeText(ev.Comm), SafeText(ev.Exe), SafeText(ev.Rule)
-	ev.Dest, ev.Scope = SafeText(ev.Dest), SafeText(ev.Scope)
+	ev.Dest, ev.Scope, ev.Detail = SafeText(ev.Dest), SafeText(ev.Scope), SafeText(ev.Detail)
 	ev.Time = time.Now().UTC().Format(time.RFC3339)
 	raw, err := json.Marshal(ev)
 	if err != nil {

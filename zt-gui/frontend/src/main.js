@@ -5,7 +5,7 @@ import {createRulesView} from './rules.js';
 import {createFeaturesView} from './features.js';
 import {createProfileView} from './profile.js';
 import {statusHtml} from './statuspage.js';
-import {friendlyRule} from './names.js';
+import {friendlyRule, isIntrusion, recentIntrusions, NET_ADVICE} from './names.js';
 import {createIfaceView} from './ifaces.js';
 import {WHATS_NEW, baseVersion, pickWhatsNew} from './whatsnew.js';
 import {EventsOn} from '../wailsjs/runtime/runtime.js';
@@ -51,7 +51,7 @@ let status = null;
 let events = [];
 let offlineMsg = '';
 let evSearch = '';
-let evType = 'all'; // all | blocked | audit | egress | canary
+let evType = 'all'; // all | blocked | audit | egress | canary | net
 let evSevFirst = false; // pericolosi prima (pattern SOC anti alert-fatigue)
 let evGroup = false; // raggruppa righe uguali (regola + exe) con un contatore
 let appVersion = ''; // dal binario (ldflags), non scritta a mano
@@ -65,9 +65,9 @@ function go(v) {
 }
 
 // Drill-down: da Regole o Stato verso Eventi già filtrati.
-function gotoEvents(q) {
+function gotoEvents(q, type) {
     evSearch = q || '';
-    evType = 'all';
+    evType = type || 'all';
     go('events');
 }
 let prevMode = '';
@@ -571,16 +571,17 @@ function filterEvents() {
     const q = evSearch.toLowerCase();
     return events.filter(e => {
         if (evType === 'blocked' && !(e.action === 'blocked' || e.action === 'killed')) return false;
-        if (evType === 'audit' && (e.action === 'blocked' || e.action === 'egress' || e.canary)) return false;
+        if (evType === 'audit' && (e.action === 'blocked' || e.action === 'egress' || e.action === 'net' || e.canary)) return false;
+        if (evType === 'net' && e.action !== 'net') return false;
         if (evType === 'egress' && e.action !== 'egress') return false;
         if (evType === 'canary' && !e.canary) return false;
         if (!q) return true;
-        const hay = `${e.rule || ''} ${e.rule ? friendlyRule(e.rule) : ''} ${e.comm || ''} ${e.exe || ''} ${e.path || ''} ${e.pid || ''} ${e.kind || ''} ${e.dest || ''}`.toLowerCase();
+        const hay = `${e.rule || ''} ${e.rule ? friendlyRule(e.rule) : ''} ${e.comm || ''} ${e.exe || ''} ${e.path || ''} ${e.pid || ''} ${e.kind || ''} ${e.dest || ''} ${e.detail || ''}`.toLowerCase();
         return hay.includes(q);
     });
 }
 
-const evSev = e => (e.action === 'blocked' || e.action === 'killed') ? 0 : ((e.canary || (e.action === 'egress' && e.scope === 'internet')) ? 1 : 2);
+const evSev = e => (e.action === 'blocked' || e.action === 'killed' || isIntrusion(e)) ? 0 : ((e.canary || (e.action === 'egress' && e.scope === 'internet')) ? 1 : 2);
 
 // Etichetta e classe riga di un evento (condivise da tabella piatta e raggruppata).
 function evTag(e) {
@@ -588,6 +589,11 @@ function evTag(e) {
         return e.action === 'killed'
             ? [`<span class="tag tag-block">${ICO_BIRD} Fermato</span>`, 'row-block']
             : [`<span class="tag tag-canary">${ICO_BIRD} Canary</span>`, 'row-canary'];
+    }
+    if (e.action === 'net') {
+        return isIntrusion(e)
+            ? [`<span class="tag tag-canary">${ICO_WARN} Rete</span>`, 'row-canary']
+            : [`<span class="tag tag-audit">${ICO_AUDIT} Rete</span>`, 'row-audit'];
     }
     if (e.action === 'egress') {
         return e.scope === 'internet'
@@ -606,13 +612,17 @@ function evRuleCell(e) {
 }
 // Cella «Programma»: nome in evidenza, percorso e pid sotto in piccolo. Prima erano tre colonne in monospazio.
 function evProgCell(e, extra) {
+    if (e.action === 'net') {
+        const who = e.dest || String(e.exe || '').split('/').pop() || 'programma sconosciuto';
+        return `<div class="ev-prog"><b>${esc(who)}</b> ${esc(e.detail || '')}</div>${e.exe ? `<div class="ev-path mono">${esc(e.exe)}${e.pid ? ` pid=${esc(e.pid)}` : ''}</div>` : ''}
+        <div class="ev-hint">${esc(NET_ADVICE[e.rule] || '')}</div>`;
+    }
     const name = e.comm || e.kind || '';
     const path = e.canary ? `${e.exe || ''} ${e.path || ''}`.trim() : (e.exe || '(uscito)');
     const dest = e.action === 'egress' ? ` → <b>${esc(e.dest || '')}</b>` : '';
-    // Come un antivirus: un blocco non e' solo una riga, dice cosa fare. «Consenti…» fa tutto:
-    // copia protetta in /usr/local/bin se serve, autorizza e applica (rules.js allowNow).
+    // Come un antivirus: un blocco dice anche cosa fare. «Consenti…» autorizza e applica (rules.js allowNow).
     const hint = e.action === 'blocked' && !e.canary && e.exe
-        ? `<div class="ev-hint">Bloccato: non è un programma di root. Se è tuo e lo vuoi usare, ZeroShield ne fa una copia protetta e lo autorizza: <button class="linklike" data-allow="${esc(e.rule)}" data-exe="${esc(e.exe)}">Consenti…</button></div>` : '';
+        ? `<div class="ev-hint">Non è tra i programmi autorizzati per «${esc(friendlyRule(e.rule))}». Lo riconosci? <button class="linklike" data-allow="${esc(e.rule)}" data-exe="${esc(e.exe)}">Consenti…</button></div>` : '';
     return `<div class="ev-prog"><b>${esc(name)}</b>${extra || ''}</div><div class="ev-path mono">${esc(path)}${dest}</div>${hint}`;
 }
 
@@ -650,7 +660,7 @@ function eventsGroupedHTML(pool) {
 }
 
 function eventsBarHTML() {
-    const chips = [['all', 'Tutti'], ['blocked', 'Blocchi'], ['audit', 'Osservati'], ['egress', 'Uscita'], ['canary', 'Canary']]
+    const chips = [['all', 'Tutti'], ['blocked', 'Blocchi'], ['audit', 'Osservati'], ['egress', 'Uscita'], ['net', 'Rete'], ['canary', 'Canary']]
         .map(([v, l]) => `<button class="chip${evType === v ? ' on' : ''}" data-t="${v}">${l}</button>`).join('');
     return `<div class="toolbar"><input id="ev-q" type="search" placeholder="Cerca protezione, programma, percorso, pid…" aria-label="Cerca negli eventi" value="${esc(evSearch)}"><span class="chips segc" role="group" aria-label="Tipo di evento">${chips}</span>
     <button id="ev-group" class="chip${evGroup ? ' on' : ''}" title="Una riga per programma, con il numero di accessi">Raggruppa</button>
@@ -1204,32 +1214,65 @@ function renderNet() {
     const subs = status.block_subnets || [];
     const xdp = status.xdp || [];
     content.innerHTML = `${h2(ICO_GLOBE, 'Rete')}<p class="sub">Cosa filtra il demone e cosa è esposto.</p>
+    ${renderNetSignals()}
     ${sec('VPN')}${vpnPanel(status.vpn || {})}
     ${sec('Filtro XDP')}
     <div class="panel">
-      ${kv('Interfacce coperte', xdp.length ? xdp.map(x => `<span class="mono">${esc(x)}</span>`).join(', ') : '<span class="dot-off">nessuna: XDP spento</span>', 'Le altre interfacce attive non sono filtrate: scegli quali qui sotto, in «Interfacce filtrate».')}
+      ${kv('Interfacce coperte', xdp.length ? `<span>${xdp.map(x => `<span class="mono">${esc(x)}</span>`).join(', ')}</span>` : '<span class="dot-off">nessuna: XDP spento</span>', 'Le altre interfacce attive non sono filtrate: scegli quali qui sotto, in «Interfacce filtrate».')}
       ${kv('Drop poisoning', status.block_poisoning ? '<span class="dot-ok">●</span> attivo' : '<span class="dot-off">●</span> spento', 'LLMNR, mDNS, NetBIOS. Dettaglio per IP nel tab Radar.')}
       ${kv('Subnet bloccate', subs.length ? subs.map(c => `<span class="mono">${esc(c)}</span>`).join(', ') : 'nessuna', subs.length ? 'Il drop scarta anche le risposte da queste reti: mai gateway/DNS.' : 'Solo drop poisoning + UFW.')}
     </div>
     <div id="if-box"></div>` + renderListening();
+    const ne = document.getElementById('net-events');
+    if (ne) ne.onclick = () => gotoEvents('', 'net');
     ifaceView.ensureLoaded();
     paintIfaces();
 }
 
-// Porte in ascolto (TCP e UDP: mDNS/LLMNR sono la superficie che XDP difende).
-// Se non riconosci una riga, è quella da investigare.
+// Segnali di intrusione dalla rete: in cima alla pagina, con cosa fare.
+function renderNetSignals() {
+    const all = events.filter(e => e.action === 'net'), bad = recentIntrusions(events);
+    const last = [...bad].reverse().slice(0, 3);
+    const list = last.map(e => `<li><b>${esc(friendlyRule(e.rule))}</b> · <span class="mono">${esc(e.dest || '')}</span> ${esc(e.detail || '')} <span class="rl-d mono">${esc(fmtTime(e.time))}</span><div class="ev-hint">${esc(NET_ADVICE[e.rule] || '')}</div></li>`).join('');
+    const title = bad.length ? `${bad.length} ${bad.length === 1 ? 'segnale' : 'segnali'} da controllare` : 'Nessun segnale di intrusione';
+    return `${sec('Intrusioni')}<div class="verdict ${bad.length ? 'warn' : 'ok'}" id="net-signals"><div class="verdict-t">${title}</div>
+      <ul>${list}<li>Controlla scansioni di porte, sostituzione del gateway e porte appena aperte. Avvisa soltanto: non blocca nessuno.</li></ul>
+      ${all.length ? '<button class="linklike" id="net-events">Vedi tutti in Eventi →</button>' : ''}</div>`;
+}
+
+const isLocalAddr = a => a === '::1' || String(a).startsWith('127.');
+// Una riga per programma e porta: lo stesso servizio in ascolto su dieci bridge di Docker non sono dieci righe.
+function groupListening(ls) {
+    const m = new Map();
+    ls.forEach(l => {
+        const net = !isLocalAddr(l.addr), udp = String(l.proto).startsWith('udp');
+        const k = [net, udp, l.exe || '', l.port].join('|');
+        const g = m.get(k) || {net, udp, exe: l.exe, pid: l.pid, port: l.port, addrs: []};
+        g.addrs.push(hostPort(l.addr, l.port));
+        m.set(k, g);
+    });
+    return [...m.values()].sort((a, b) => a.port - b.port);
+}
+
+// Porte in ascolto: prima cio' che si raggiunge da fuori in TCP (di solito poche righe), il resto ripiegato.
 function renderListening() {
     const ls = status.listening || [];
-    if (!ls.length) return `${sec('In ascolto')}<p class="sub">Nessuna porta in ascolto.</p>`;
-    const rows = ls.map(l => {
-        const who = l.exe ? `<span class="mono">${esc(l.exe)}</span> <span class="mono">pid=${l.pid}</span>` : '<i>sconosciuto: processo di altri o già uscito</i>';
-        const open = l.addr === '0.0.0.0' || l.addr === '::' ? ' 🌐' : '';
-        return `<tr><td class="mono">${esc(l.proto)}</td><td class="mono">${esc(hostPort(l.addr, l.port))}${open}</td><td>${who}</td></tr>`;
-    }).join('');
+    if (!ls.length) return `${sec('Porte aperte')}<p class="sub">Nessuna porta in ascolto.</p>`;
+    const table = gs => `<table class="compact"><tr><th>Porta</th><th>Programma</th><th>Indirizzi</th></tr>${gs.map(g => {
+        const who = g.exe ? `<b>${esc(String(g.exe).split('/').pop())}</b> <span class="rl-d mono">pid=${esc(g.pid)}</span><div class="ev-path mono">${esc(g.exe)}</div>` : '<i>sconosciuto: processo di altri o già uscito</i>';
+        const more = g.addrs.length > 2 ? ` <span class="rl-d" title="${esc(g.addrs.slice(2).join('\n'))}">e altri ${g.addrs.length - 2}</span>` : '';
+        return `<tr><td class="mono"><b>${esc(g.port)}</b></td><td>${who}</td><td class="mono">${g.addrs.slice(0, 2).map(esc).join('<br>')}${more}</td></tr>`;
+    }).join('')}</table>`;
+    const gs = groupListening(ls);
+    const tcp = gs.filter(g => g.net && !g.udp), udp = gs.filter(g => g.net && g.udp), local = gs.filter(g => !g.net);
+    const fold = (title, note, g) => g.length ? `<details class="rl-det ports"><summary>${title}</summary><p class="sub">${note}</p>${table(g)}</details>` : '';
     const total = status.listening_total || ls.length;
-    const cut = total > ls.length ? `<p class="sub">… mostrate ${ls.length} di ${total}</p>` : '';
-    return `${sec('In ascolto')}<p class="sub">Superficie esposta · 🌐 = su tutte le interfacce. Se non riconosci una riga, investigala.</p>
-    <table><tr><th>proto</th><th>porta</th><th>processo</th></tr>${rows}</table>${cut}`;
+    const cut = total > ls.length ? `<p class="sub">… lette ${ls.length} porte di ${total}</p>` : '';
+    return `${sec('Porte aperte')}
+    <p class="sub">${tcp.length ? `<b>${tcp.length}</b> ${tcp.length === 1 ? 'servizio raggiungibile' : 'servizi raggiungibili'} dalla rete, se il firewall lo permette. Se non riconosci una riga, investigala.` : 'Nessun servizio TCP raggiungibile dalla rete.'}</p>
+    ${tcp.length ? table(tcp) : ''}
+    ${fold('Porte UDP', 'Scoperta di rete, chiamate e browser ne aprono molte: di solito è normale.', udp)}
+    ${fold('Solo da questo computer', 'Non raggiungibili dalla rete.', local)}${cut}`;
 }
 
 async function boot() {
@@ -1360,7 +1403,7 @@ EventsOn('shield:status', st => { status = st; recordRadar(st); statusSeq++; las
 EventsOn('shield:status-error', msg => { if (!status) { offlineMsg = msg; requestRender(); } });
 // Evento riletto dallo storico del demone alla connessione: se la GUI l'ha gia' (riconnessione dopo un
 // riavvio del demone) lo si scarta; gli eventi in diretta non si scartano mai (due uguali nello stesso secondo sono veri).
-const evKey = e => [e.time, e.pid, e.comm, e.exe, e.rule, e.action, e.inode].join('|');
+const evKey = e => [e.time, e.pid, e.comm, e.exe, e.rule, e.action, e.inode, e.dest, e.detail].join('|');
 EventsOn('shield:event', ev => {
     if (ev.replay && events.some(e => evKey(e) === evKey(ev))) return;
     events.push(ev);

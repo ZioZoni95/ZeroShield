@@ -49,6 +49,7 @@ import (
 	"zt-shield/internal/lsm"
 	"zt-shield/internal/netif"
 	"zt-shield/internal/netstat"
+	"zt-shield/internal/netwatch"
 	"zt-shield/internal/posture"
 	"zt-shield/internal/priv"
 	"zt-shield/internal/vpn"
@@ -398,6 +399,17 @@ Opzioni:
 	// canaryActive: il watcher fanotify e' davvero partito (la config puo' chiederlo e l'avvio fallire,
 	// per esempio senza CAP_SYS_ADMIN): la GUI mostra lo stato reale, non solo quello voluto.
 	var canaryActive atomic.Bool
+	// Segnali di intrusione dalla rete (scansioni, gateway sostituito, porte nuove): solo avvisi, vedi internal/netwatch.
+	nw := netwatch.New()
+	netAlerts := func(alerts []netwatch.Alert) {
+		for _, al := range alerts {
+			who := cmp.Or(al.Source, al.Exe, "programma sconosciuto")
+			log.Printf("🛰️ [RETE] %s: %s %s", al.Kind, ipc.SafeText(who), al.Detail)
+			if srv != nil {
+				srv.Publish(ipc.WireEvent{Action: "net", Rule: al.Kind, Dest: al.Source, Exe: al.Exe, PID: uint32(al.PID), Detail: al.Detail})
+			}
+		}
+	}
 	publishStatus := func() {
 		if srv == nil {
 			return
@@ -407,7 +419,9 @@ Opzioni:
 			rules = append(rules, ipc.RuleSummary{Name: r.Name, Paths: r.Paths, Allow: r.Allow,
 				Mode: cfg.EffectiveMode(r), DenyWrite: r.DenyWrite})
 		}
-		listening, listeningTotal := listeningSnapshot()
+		entries, listeningTotal := netstat.Listening(maxListening)
+		netAlerts(nw.Ports(entries))
+		listening := listenEntries(entries)
 		var ifs []ipc.IfaceInfo
 		for _, i := range netif.List(netif.Sys, netif.Up) {
 			ifs = append(ifs, ipc.IfaceInfo{Name: i.Name, Kind: i.Kind, Up: i.Up, Covered: slices.Contains(xm.Names(), i.Name), NoEth: i.NoEth})
@@ -480,6 +494,8 @@ Opzioni:
 				}
 				syncIfaces()
 			case <-radarTick.C:
+				netAlerts(nw.Scans(xdp.ReadScans(objs.XdpScan)))
+				netAlerts(nw.Gateway())
 				if refreshRadar(false) {
 					publishStatus()
 				}
@@ -665,18 +681,16 @@ Opzioni:
 // client a ogni publish: oltre qualche centinaio la riga supera il buffer del client.
 const maxListening = 256
 
-// listeningSnapshot converte internal/netstat in ipc (taglie diverse, stesso dato) e
-// restituisce anche il totale, cosi' le UI dichiarano il troncamento. La sanificazione
-// dei testi la fa ipc.UpdateStatus, in un punto solo.
-func listeningSnapshot() ([]ipc.ListenEntry, int) {
-	entries, total := netstat.Listening(maxListening)
+// listenEntries converte internal/netstat in ipc (tipi diversi, stesso dato). La sanificazione dei testi la fa
+// ipc.UpdateStatus, in un punto solo.
+func listenEntries(entries []netstat.Entry) []ipc.ListenEntry {
 	out := make([]ipc.ListenEntry, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, ipc.ListenEntry{
 			Proto: e.Proto, Addr: e.Addr, Port: e.Port, PID: e.PID, Exe: e.Exe,
 		})
 	}
-	return out, total
+	return out
 }
 
 // must: usato solo per i Put sulle mappe delle impostazioni, dove un errore

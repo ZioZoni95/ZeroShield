@@ -5,6 +5,7 @@ package bpf
 
 import (
 	"encoding/binary"
+	"math/bits"
 	"testing"
 
 	"github.com/cilium/ebpf"
@@ -26,6 +27,7 @@ type xdpObjs struct {
 	XdpShield  *ebpf.Program `ebpf:"xdp_shield"`
 	Settings   *ebpf.Map     `ebpf:"settings"`
 	XdpV6Drops *ebpf.Map     `ebpf:"xdp_v6_drops"`
+	XdpScan    *ebpf.Map     `ebpf:"xdp_scan"`
 }
 
 // loadXDP carica il vero programma xdp_shield e salta il test se il kernel o i
@@ -52,6 +54,7 @@ func loadXDP(t *testing.T) *xdpObjs {
 		objs.XdpShield.Close()
 		objs.Settings.Close()
 		objs.XdpV6Drops.Close()
+		objs.XdpScan.Close()
 	})
 	if err := objs.Settings.Put(uint32(1), uint32(1)); err != nil { // SETTING_POISON
 		t.Fatal(err)
@@ -278,5 +281,49 @@ func TestXDPCountsV6Drops(t *testing.T) {
 	}
 	if n != 3 {
 		t.Errorf("contatore v6 = %d, atteso 3", n)
+	}
+}
+
+// Le sonde TCP si contano per porta e passano sempre; le risposte (ACK, RST) e i frammenti successivi non contano.
+func TestXDPCountsTCPProbes(t *testing.T) {
+	objs := loadXDP(t)
+	tcp := func(dport uint16, flags byte) []byte {
+		b := make([]byte, 20)
+		copy(b, append(u16(40000), u16(dport)...))
+		b[12], b[13] = 0x50, flags
+		return b
+	}
+	src := [4]byte{10, 1, 2, 3} // sorgente usata da ip4()
+	ports := func() int {
+		var v struct{ StartNs, Ports uint64 }
+		if err := objs.XdpScan.Lookup(src, &v); err != nil {
+			return 0
+		}
+		return bits.OnesCount64(v.Ports)
+	}
+	send := func(pkt []byte) {
+		if got := run(t, objs.XdpShield, pkt); got != xdpPass {
+			t.Fatalf("una sonda TCP deve passare, XDP=%d", got)
+		}
+	}
+	for p := uint16(1); p <= 100; p++ {
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(p, 0x12)))) // SYN+ACK: risposta
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(p, 0x04)))) // RST
+		send(vlanFrame(nil, 0x0800, ip4frag(0x0010, 6, tcp(p, 0x02))))
+	}
+	if n := ports(); n != 0 {
+		t.Fatalf("risposte e frammenti contati come sonde: %d", n)
+	}
+	for i := 0; i < 5; i++ {
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(443, 0x02))))
+	}
+	if n := ports(); n != 1 {
+		t.Fatalf("stessa porta piu' volte: %d, atteso 1", n)
+	}
+	for p := uint16(20); p < 60; p++ {
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(p, 0x02))))
+	}
+	if n := ports(); n < 10 {
+		t.Fatalf("40 porte diverse: %d gruppi, attesi almeno 10", n)
 	}
 }

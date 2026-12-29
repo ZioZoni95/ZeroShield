@@ -239,11 +239,23 @@ await page.evaluate(() => window.__emit('shield:status', Object.assign({}, windo
 })));
 await page.waitForTimeout(80);
 const net = await page.textContent('#content');
-check('Rete: mostra UDP', net.includes('udp') && net.includes('5353'));
+check('Rete: mostra UDP', net.includes('Porte UDP') && net.includes('5353'));
 check('Rete: IPv6 tra parentesi [::1]:631', net.includes('[::1]:631'));
-check('Rete: dichiara il troncamento (mostrate 3 di 300)', net.includes('mostrate 3 di 300'));
+check('Rete: dichiara il troncamento (lette 3 di 300)', net.includes('lette 3 porte di 300'));
 check('Rete: exe con HTML non interpretato (nessun <b> creato dal testo ostile)', (await page.evaluate(() => Array.from(document.querySelectorAll('#content b')).filter(b => b.textContent === 'evil').length)) === 0);
 check('Rete: ...e il testo ostile compare come testo letterale', net.includes('<b>evil</b>'));
+
+// Le porte sono raggruppate per programma: solo il TCP raggiungibile da fuori resta in vista.
+await page.evaluate(() => window.__emit('shield:status', Object.assign({}, window.__status, {
+  listening: [
+    { proto: 'tcp', addr: '0.0.0.0', port: 22, pid: 5, exe: '/usr/sbin/sshd' }, { proto: 'tcp6', addr: '::', port: 22, pid: 5, exe: '/usr/sbin/sshd' },
+    ...[17, 18, 19, 20].map(n => ({ proto: 'udp', addr: `172.${n}.0.1`, port: 3702, pid: 8, exe: '/usr/bin/wsdd' })),
+    { proto: 'tcp', addr: '127.0.0.1', port: 631, pid: 9, exe: '/usr/sbin/cupsd' },
+  ], listening_total: 7,
+})));
+await page.waitForTimeout(80);
+const ports = await page.evaluate(() => ({ open: document.querySelectorAll('#content > table.compact tr').length - 1, all: document.querySelectorAll('#content table.compact tr').length - document.querySelectorAll('#content table.compact').length, folded: document.querySelectorAll('#content details.ports:not([open])').length }));
+check('Rete: porte raggruppate, in vista solo il TCP esposto', ports.open === 1 && ports.all === 3 && ports.folded === 2, JSON.stringify(ports));
 
 // --- Guida: percorso da pacchetto e da sorgente, nessun cp che sovrascrive
 await page.click('#sidebar button[data-view="guide"]');
@@ -1035,6 +1047,35 @@ if (shots) {
     await page.screenshot({ path: path.join(shots, `${label}-${v}.png`) });
   }
 }
+
+await page.click('#sidebar button[data-view="net"]');
+await page.waitForSelector('#net-signals');
+// --- Segnali di intrusione dalla rete (evento con action "net")
+check('Rete: senza segnali lo dice', (await page.textContent('#net-signals')).includes('Nessun segnale di intrusione'));
+const readsBefore = await page.evaluate(() => { document.querySelector('#sidebar button[data-view="status"]').click(); return document.querySelector('.tile-n[data-count]') && [...document.querySelectorAll('.tile-n')].map(t => t.dataset.count).join(); });
+await page.evaluate(() => {
+  const ev = o => window.__emit('shield:event', Object.assign({ time: new Date().toISOString(), action: 'net', pid: 0, comm: '', inode: 0 }, o));
+  ev({ rule: 'port-scan', dest: '192.0.2.9', detail: 'ha provato almeno 31 porte <img src=x onerror=window.__pwned=1>' });
+  ev({ rule: 'gateway-mac', dest: '192.0.2.1', detail: 'vecchio di giorni', time: '2026-10-05T10:02:30Z' });
+  ev({ rule: 'new-port', pid: 77, exe: '/usr/bin/python3.12', detail: 'ha aperto la porta 8000 verso la rete' });
+  window.__emit('shield:status', Object.assign({}, window.__status));
+});
+await page.waitForFunction(() => document.querySelector('#content .recent') && document.querySelector('#content .recent').textContent.includes('porta 8000'), null, { timeout: 5000 });
+const st1 = await page.evaluate(() => ({ counts: [...document.querySelectorAll('.tile-n')].map(t => t.dataset.count).join(), todo: [...document.querySelectorAll('.todo li.no')].map(l => l.textContent).join('|') }));
+check('Stato: i segnali di rete non contano come letture di segreti', st1.counts === readsBefore, `${readsBefore} -> ${st1.counts}`);
+check('Stato: la scansione compare in «Da fare», la porta aperta no', st1.todo.includes('Intrusioni dalla rete 1 segnale'), st1.todo.replace(/\s+/g, ' ').slice(0, 160));
+const heroT = await page.textContent('.hero-t');
+await page.click('#sidebar button[data-view="net"]');
+const sig = await page.textContent('#net-signals');
+check('Stato: con un segnale recente la testata avvisa', heroT.includes('Attività sospetta dalla rete'), heroT);
+check('Rete: il segnale dice chi, cosa e cosa fare', sig.includes('1 segnale da controllare') && sig.includes('192.0.2.9') && sig.includes('chiedi all’IT'));
+check('Rete: il testo del segnale non viene interpretato', await page.evaluate(() => !window.__pwned && !document.querySelector('#net-signals img')));
+await page.click('#net-events');
+check('Eventi: filtro «Rete» con tutti i segnali, anche vecchi', await page.locator('#ev-body tr').count() === 4 && (await page.textContent('#ev-body')).includes('porta 8000'));
+await page.click('#ev-bar .chip[data-t="all"]');
+await page.click('#sidebar button[data-view="rules"]');
+await page.waitForSelector('#rl-seen');
+check('Regole: i segnali di rete non sono «programmi visti»', !(await page.textContent('#rl-seen')).includes('python3.12'));
 
 check('nessun errore JavaScript nella pagina', errors.length === 0, errors.join(' | '));
 // Storico alla connessione: un evento riletto (replay) gia presente non si duplica; quelli in diretta restano tutti

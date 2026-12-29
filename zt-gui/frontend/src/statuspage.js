@@ -2,7 +2,7 @@
 //
 // Per chi non conosce il progetto contano tre cose: sono protetto?, cosa devo fare adesso?, cosa e'
 // successo? I numeri tecnici (hook LSM, XDP, binari autorizzati) restano disponibili ma ripiegati.
-import {friendlyRule} from './names.js';
+import {friendlyRule, isIntrusion, recentIntrusions} from './names.js';
 
 const base = p => String(p || '').replace(/ \(deleted\)$/, '').split('/').pop();
 
@@ -13,7 +13,7 @@ export function unauthorizedSeen(status, events) {
     (status.rules || []).forEach(r => { rules[r.name] = r; });
     const seen = new Map();
     (events || []).forEach(e => {
-        if (e.canary || !e.exe || !e.rule || e.action === 'blocked') return;
+        if (e.canary || e.action === 'net' || !e.exe || !e.rule || e.action === 'blocked') return;
         const r = rules[e.rule];
         if (!r) return;
         const ok = (r.allow || []).some(a => a === e.exe || base(a) === base(e.exe));
@@ -40,6 +40,11 @@ export function hero(status, events) {
     if (!(status.xdp && status.xdp.length)) {
         return {level: 'bad', title: 'La rete non è filtrata', text: 'Nessuna interfaccia di rete è coperta: il poisoning di rete non viene scartato.', action: {label: 'Guarda la rete', go: 'net'}};
     }
+    const intr = recentIntrusions(events).length;
+    if (intr) {
+        return {level: 'warn', title: 'Attività sospetta dalla rete', text: `${intr} ${intr === 1 ? 'segnale' : 'segnali'} nelle ultime 24 ore. ${ms.all ? 'I tuoi segreti restano protetti, ma controlla' : 'Controlla'} chi c’è sulla tua rete.`,
+            action: {label: 'Guarda la rete', go: 'net'}};
+    }
     if (ms.all) {
         return {level: 'ok', title: 'Sei protetto', text: 'Ogni protezione sta bloccando i programmi non autorizzati. Se uno dei tuoi programmi smette di funzionare, autorizzalo dalle Regole.',
             action: {label: 'Vedi le regole', go: 'rules', secondary: true}};
@@ -52,7 +57,7 @@ export function hero(status, events) {
         return {level: 'warn', title: 'Stai osservando, non bloccando', text: `${un.length} programm${un.length === 1 ? 'a ha letto' : 'i hanno letto'} i tuoi segreti senza essere nella lista. Autorizza quelli tuoi, poi potrai passare a Blocca.`,
             action: {label: `Rivedi ${un.length} programm${un.length === 1 ? 'a' : 'i'}`, go: 'rules'}};
     }
-    if ((events || []).some(e => !e.canary && e.rule)) {
+    if ((events || []).some(e => !e.canary && e.action !== 'net' && e.rule)) {
         return {level: 'warn', title: 'Stai osservando, non bloccando', text: 'Tutto ciò che hai usato finora è autorizzato. Se lo usi da qualche giorno, puoi passare a Blocca.',
             action: {label: 'Passa a Blocca', act: 'enforce'}, link: {label: 'Prima rivedi le Regole', go: 'rules'}};
     }
@@ -70,6 +75,8 @@ export function todo(status, events, svcOk = true) {
         {ok: un.length === 0, t: 'Programmi controllati', d: un.length ? `${un.length} da rivedere nelle Regole.` : 'Nessun programma sconosciuto ha letto i segreti.', go: 'rules'},
         {ok: ms.all, t: 'Protezioni in Blocca', d: ms.all ? 'Tutte.' : (ms.enf ? `${ms.enf} su ${ms.total}.` : 'Ancora in sola osservazione.'), go: 'rules'},
     ];
+    const intr = recentIntrusions(events).length;
+    items[intr ? 'unshift' : 'push']({ok: intr === 0, t: 'Intrusioni dalla rete', d: intr ? `${intr} ${intr === 1 ? 'segnale' : 'segnali'} da controllare.` : 'Nessuna scansione, gateway invariato.', go: 'net'});
     // Impostazioni del kernel che cambiano l'efficacia dello scudo (ptrace, io_uring): non dipendono da
     // ZeroShield, ma se restano aperte aggirano i controlli. `fix` e' il comando da eseguire con sudo.
     (status.posture || []).forEach(p => items.push({ok: !!p.ok, t: p.title, d: p.detail, fix: p.fix || ''}));
@@ -79,6 +86,11 @@ export function todo(status, events, svcOk = true) {
 
 // Una riga di «Ultimi eventi»: pallino colorato, frase, orario a destra.
 const sentence = (e, esc, fmtTime) => {
+    if (e.action === 'net' || e.action === 'egress') {
+        const who = esc(e.action === 'net' && e.dest ? e.dest : base(e.exe || e.comm || '?'));
+        const txt = e.action === 'net' ? `<b>${who}</b> ${esc(e.detail || '')}` : `<b>${who}</b> si è collegato a ${esc(e.dest || '?')} dopo aver letto «${esc(friendlyRule(e.rule))}»`;
+        return `<li><span class="ev-dot ${isIntrusion(e) ? 'canary' : 'audit'}" aria-hidden="true"></span><span class="ev-what">${txt}</span><span class="rl-d mono ev-time">${esc(fmtTime(e.time))}</span></li>`;
+    }
     const what = e.canary ? `esca canary toccata (${esc(e.kind || e.action)})` : `<b>${esc(base(e.exe || e.comm || '?'))}</b> ha letto «${esc(friendlyRule(e.rule))}»`;
     const how = e.canary ? '' : (e.action === 'blocked' ? ' · <b class="ev-bl">bloccato</b>' : ' <span class="rl-d">· solo osservato</span>');
     const kind = e.canary ? 'canary' : (e.action === 'blocked' ? 'block' : 'audit');
@@ -95,7 +107,7 @@ const HERO_ICO = {
 export function statusHtml({status, events, esc, fmtTime, icons, appVersion, daemonMismatch, svcOk}) {
     const h = hero(status, events), ms = modeSummary(status);
     let nB = 0, nA = 0, nC = 0;
-    (events || []).forEach(e => { if (e.canary) nC++; else if (e.action === 'blocked') nB++; else nA++; });
+    (events || []).forEach(e => { if (e.canary) nC++; else if (e.action === 'blocked') nB++; else if (e.action !== 'egress' && e.action !== 'net') nA++; });
     const drops = (status.top_sources || []).reduce((a, s) => a + (s.total || 0), 0);
     const items = todo(status, events, svcOk), doneN = items.filter(i => i.ok === true).length, countN = items.filter(i => i.ok !== null).length;
     // Prima cio' che chiede un'azione, poi il resto: chi apre la pagina vede subito cosa manca.

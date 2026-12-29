@@ -215,6 +215,36 @@ static __always_inline void count_drop(__u32 saddr, int reason) {
     }
 }
 
+// Sonde TCP in arrivo per sorgente IPv4 (rilevamento delle scansioni di porte). Solo conteggio: XDP non scarta
+// niente per questo motivo, perche' l'IP sorgente di un SYN si falsifica e un blocco automatico permetterebbe a
+// chiunque di farti chiudere fuori il gateway.
+// ports = 64 bit, uno per gruppo di porte: i bit accesi sono il numero MINIMO di porte diverse toccate nella finestra.
+#define SCAN_WINDOW_NS (60ULL * 1000000000ULL)
+#define TCP_FLAG_RST 0x04
+#define TCP_FLAG_ACK 0x10
+struct scan_stat {
+    __u64 start_ns;
+    __u64 ports;
+};
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 4096);
+    __type(key, __u32);
+    __type(value, struct scan_stat);
+} xdp_scan SEC(".maps");
+
+static __always_inline void count_probe(__u32 saddr, __u16 dport) {
+    __u64 now = bpf_ktime_get_ns();
+    __u64 bit = 1ULL << (((__u32)dport * 2654435761U) >> 26); // 6 bit alti: porte vicine finiscono in bit diversi
+    struct scan_stat *st = bpf_map_lookup_elem(&xdp_scan, &saddr);
+    if (st && now - st->start_ns < SCAN_WINDOW_NS) {
+        st->ports |= bit;
+        return;
+    }
+    struct scan_stat init = { .start_ns = now, .ports = bit };
+    bpf_map_update_elem(&xdp_scan, &saddr, &init, BPF_ANY);
+}
+
 // Drop del poisoning su IPv6: solo un totale. Il radar delle UI e' IPv4 (chiave a 4
 // byte); un contatore aggregato dice comunque che sta succedendo, senza cambiare il
 // formato di xdp_stats. Valore u64 incrementato in modo atomico.
@@ -520,6 +550,21 @@ int xdp_shield(struct xdp_md *ctx) {
         __builtin_memcpy(&src, &ip->saddr, 4);
         count_drop(src, 1);
         return XDP_DROP;
+    }
+
+    // -- Sonde TCP (scansione di porte) ---------------------------------------------------
+    // Pacchetto senza ACK e senza RST = qualcuno di fuori che bussa: SYN, ma anche FIN/NULL/XMAS. Le risposte alle
+    // connessioni aperte da questo PC hanno sempre ACK o RST, quindi navigare non conta. Solo primo frammento.
+    if (ip->protocol == IPPROTO_TCP && (bpf_ntohs(ip->frag_off) & 0x1FFF) == 0) {
+        __u32 ihl = ip->ihl * 4;
+        if (ihl >= sizeof(*ip)) {
+            __u8 *tcp = (void *)ip + ihl;
+            if ((void *)(tcp + 14) <= data_end && !(tcp[13] & (TCP_FLAG_ACK | TCP_FLAG_RST))) {
+                __u32 src;
+                __builtin_memcpy(&src, &ip->saddr, 4);
+                count_probe(src, ((__u16)tcp[2] << 8) | tcp[3]);
+            }
+        }
     }
 
     // Nota: il drop e' su saddr, quindi scarta il traffico PROVENIENTE dalle subnet
