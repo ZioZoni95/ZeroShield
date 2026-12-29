@@ -66,6 +66,8 @@ type Choice struct {
 	// macchina: mai nel profilo condiviso, le porte dipendono dai servizi di ognuno.
 	BlockInbound bool     `yaml:"block_inbound,omitempty" json:"block_inbound"`
 	AllowInbound []string `yaml:"allow_inbound,omitempty,flow" json:"allow_inbound"`
+	// ExpectEgress: programma -> destinazioni previste (config.ExpectEgress). Mai nel profilo condiviso: indirizzi di casa o ufficio.
+	ExpectEgress map[string][]string `yaml:"expect_egress,omitempty" json:"expect_egress"`
 	// Canary: nil = spento.
 	Canary *CanaryChoice `yaml:"canary,omitempty" json:"canary"`
 }
@@ -74,7 +76,7 @@ type Choice struct {
 func (c Choice) Empty() bool {
 	return len(c.EnableGroups) == 0 && len(c.DisableRules) == 0 && len(c.AllowExtra) == 0 &&
 		len(c.AllowDirs) == 0 && len(c.RemoveAllow) == 0 && len(c.RuleModes) == 0 && len(c.ExtraRules) == 0 && c.Interface == "" &&
-		c.BlockPoisoning == nil && c.Canary == nil && !c.BlockInbound && len(c.AllowInbound) == 0
+		c.BlockPoisoning == nil && c.Canary == nil && !c.BlockInbound && len(c.AllowInbound) == 0 && len(c.ExpectEgress) == 0
 }
 
 // uniqKeep toglie i doppioni mantenendo l'ordine (per i percorsi l'ordine e' quello scelto dall'utente).
@@ -154,6 +156,14 @@ func normalize(c Choice) Choice {
 	}
 	out.BlockInbound = c.BlockInbound
 	out.AllowInbound = uniqKeep(c.AllowInbound)
+	for exe, l := range c.ExpectEgress {
+		if l = uniqKeep(l); len(l) > 0 {
+			if out.ExpectEgress == nil {
+				out.ExpectEgress = map[string][]string{}
+			}
+			out.ExpectEgress[exe] = l
+		}
+	}
 	if c.Canary != nil && c.Canary.Enabled {
 		out.Canary = &CanaryChoice{Enabled: true, Dirs: uniqKeep(c.Canary.Dirs)}
 	}
@@ -222,6 +232,9 @@ func validate(c Choice) error {
 		return err
 	}
 	if err := config.ValidateInbound(c.AllowInbound); err != nil {
+		return err
+	}
+	if _, err := config.ParseEgress(c.ExpectEgress); err != nil {
 		return err
 	}
 	if c.Canary != nil {
@@ -302,7 +315,7 @@ var ErrManualRules = errors.New("nel config ci sono gia' extra_rules scritte a m
 var ErrManualInterface = errors.New("nel config c'e' gia' `interface` scritta a mano: modificala li' (o toglila per sceglierla dalla GUI)")
 
 // ErrManualFeature: `block_poisoning` o `canary` sono scritte a mano nel config: la GUI non le puo' definire una seconda volta.
-var ErrManualFeature = errors.New("nel config ci sono gia' `block_poisoning`, `block_inbound`, `allow_inbound` o `canary` scritte a mano: modificale li' (o toglile per usare i pulsanti)")
+var ErrManualFeature = errors.New("nel config ci sono gia' `block_poisoning`, `block_inbound`, `allow_inbound`, `expect_egress` o `canary` scritte a mano: modificale li' (o toglile per usare i pulsanti)")
 
 // ManualKey dice se il config ha la chiave top-level `key` scritta a mano (fuori dal blocco gestito).
 func ManualKey(text, key string) bool {
@@ -364,7 +377,8 @@ func Apply(text string, c Choice) (string, error) {
 		return "", ErrManualInterface
 	}
 	if (c.BlockPoisoning != nil && ManualKey(text, "block_poisoning")) || (c.Canary != nil && ManualKey(text, "canary")) ||
-		((c.BlockInbound || len(c.AllowInbound) > 0) && ManualInbound(text)) {
+		((c.BlockInbound || len(c.AllowInbound) > 0) && ManualInbound(text)) ||
+		(len(c.ExpectEgress) > 0 && ManualKey(text, "expect_egress")) {
 		return "", ErrManualFeature
 	}
 	blk, err := Render(c)

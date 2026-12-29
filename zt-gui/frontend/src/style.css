@@ -725,3 +725,5 @@ table.compact td { vertical-align: top; }
 
 #fn-ports { width: 190px; }
 .cls-new { background: var(--fill); color: var(--accent); }
+
+#fn-egress { width: 100%; box-sizing: border-box; margin-top: 8px; font: 12px/1.5 ui-monospace, monospace; resize: vertical; }

@@ -2,6 +2,10 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.46] — 2026-12-29
+
+- **Uscite previste (`expect_egress`)**: per ogni programma, dove è normale che si colleghi dopo aver letto un segreto (`6443@192.0.2.0/24`, `443`). Fuori elenco: evento «Uscita non prevista» e notifica. **Non blocca.** Un programma senza elenco resta solo registrato. Si compila da Funzioni o da Eventi («Segna come prevista…»). Mai nel profilo condiviso.
+
 ## [0.0.45] — 2026-12-29
 
 - **`allow_inbound` per sorgente**: oltre a `22` (chiunque), `22@192.0.2.5` e `22@192.0.2.0/24`, IPv4 e IPv6. Una voce non valida viene rifiutata, mai interpretata come «aperta a tutti». In Rete la porta mostra a chi è aperta.

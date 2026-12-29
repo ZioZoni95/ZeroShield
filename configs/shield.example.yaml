@@ -25,6 +25,8 @@ block_poisoning: true
 # Scarta le nuove connessioni TCP che arrivano dalla rete (IPv4 e IPv6), solo in mode: enforce. Le connessioni aperte da
 # questo PC non cambiano. Vale sulle interfacce filtrate; UDP e il traffico dentro una VPN non sono coperti.
 # block_inbound: true
+# expect_egress:          # dove e' normale che si colleghi un programma che ha letto un segreto (fuori = avviso)
+#   /usr/bin/kubectl: ["6443@192.0.2.0/24"]
 # allow_inbound: ["22@192.0.2.5", "8080@192.0.2.0/24", "443"]   # porta@chi; senza @ la porta e' aperta a tutti
 
 # Subnet da scartare in XDP. ATTENZIONE: scarta anche le risposte da quelle reti.

@@ -10,12 +10,15 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/cilium/ebpf/ringbuf"
 
+	"zt-shield/internal/config"
 	"zt-shield/pkg/ipc"
 )
 
@@ -101,6 +104,19 @@ type EgressEvent struct {
 	Rule  string
 	Dest  string // "1.2.3.4:443" o "[2001:db8::1]:443"
 	Scope string // lan | internet
+	Odd   bool   // il programma ha un elenco in expect_egress e questa destinazione non c'e'
+}
+
+// odd: fuori dall'elenco del programma. Senza elenco non c'e' nulla da confrontare.
+func odd(expect map[string][]config.Access, exe string, ip net.IP, port uint16) bool {
+	list := expect[strings.TrimSuffix(exe, " (deleted)")]
+	addr, _ := netip.AddrFromSlice(ip)
+	for _, a := range list {
+		if a.Match(addr, port) {
+			return false
+		}
+	}
+	return len(list) > 0
 }
 
 // firstSeen ricorda le coppie (programma, destinazione) gia' viste: si segnala solo la PRIMA volta, altrimenti ogni
@@ -129,7 +145,7 @@ func (f *firstSeen) Add(key string) bool {
 
 // RunEgress consuma il ring buffer delle connessioni in uscita. Segnala solo le coppie (exe, destinazione) nuove, con un
 // tetto di eventi al secondo. Ritorna quando il reader viene chiuso.
-func RunEgress(rd *ringbuf.Reader, ruleName func(uint32) string, resolve ExeResolver, emit func(EgressEvent)) {
+func RunEgress(rd *ringbuf.Reader, ruleName func(uint32) string, resolve ExeResolver, expect map[string][]config.Access, emit func(EgressEvent)) {
 	seen := newFirstSeen(8192)
 	const maxPerSec = 20
 	windowStart := time.Now()
@@ -175,10 +191,10 @@ func RunEgress(rd *ringbuf.Reader, ruleName func(uint32) string, resolve ExeReso
 			continue
 		}
 		inWindow++
-		ev := EgressEvent{PID: raw.PID, Comm: comm, Exe: exe, Rule: ruleName(raw.Rule), Dest: dest, Scope: Scope(ip)}
+		ev := EgressEvent{PID: raw.PID, Comm: comm, Exe: exe, Rule: ruleName(raw.Rule), Dest: dest, Scope: Scope(ip), Odd: odd(expect, exe, ip, raw.Port)}
 		if emit != nil {
 			emit(ev)
 		}
-		log.Printf("📤 [USCITA] regola=%s PID=%d comm='%s' exe=%s → %s (%s, nuova destinazione)", ev.Rule, ev.PID, comm, exe, dest, ev.Scope)
+		log.Printf("📤 [USCITA] regola=%s PID=%d comm='%s' exe=%s → %s (%s, nuova destinazione, fuori elenco=%v)", ev.Rule, ev.PID, comm, exe, dest, ev.Scope, ev.Odd)
 	}
 }

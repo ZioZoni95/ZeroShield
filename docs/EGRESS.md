@@ -23,6 +23,18 @@ di un'esfiltrazione, ed è la risposta alla domanda «il radar dovrebbe rilevare
 
 È un **hook opzionale**: se il kernel non lo ha o il verifier lo rifiuta, lo scudo parte lo stesso e lo dice nel journal.
 
+## Uscite previste (0.0.46)
+
+`expect_egress` dice dove è normale che un programma si colleghi dopo aver letto un segreto:
+
+```yaml
+expect_egress:
+  /usr/bin/kubectl: ["6443@192.0.2.0/24", "443"]   # porta@indirizzo, porta@rete, oppure porta (ovunque)
+```
+
+Una destinazione fuori elenco diventa «Uscita non prevista» in Eventi, con notifica. Non viene bloccata. Un programma senza elenco non viene giudicato.
+Il confronto è su indirizzo e porta, non sul nome: un servizio dietro CDN cambia indirizzo, lì conviene la sola porta.
+
 ## Come si legge
 
 ```text

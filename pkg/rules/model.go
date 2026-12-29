@@ -119,15 +119,17 @@ type HelperView struct {
 
 // FeaturesView: lo stato delle funzioni attivabili con un pulsante (pagina Funzioni).
 type FeaturesView struct {
-	BlockPoisoning       bool     `json:"block_poisoning"`        // valore effettivo letto dal config
-	ManualBlockPoisoning bool     `json:"manual_block_poisoning"` // scritto a mano: il pulsante e' spento
-	BlockInbound         bool     `json:"block_inbound"`          // voluto dal config (il demone lo applica solo in enforce)
-	AllowInbound         []string `json:"allow_inbound"`
-	ManualInbound        bool     `json:"manual_inbound"`
-	CanaryEnabled        bool     `json:"canary_enabled"`
-	CanaryDirs           []string `json:"canary_dirs"`
-	ManualCanary         bool     `json:"manual_canary"`
-	CanaryCandidates     []string `json:"canary_candidates"` // cartelle comuni che esistono nella home
+	BlockPoisoning       bool                `json:"block_poisoning"`        // valore effettivo letto dal config
+	ManualBlockPoisoning bool                `json:"manual_block_poisoning"` // scritto a mano: il pulsante e' spento
+	BlockInbound         bool                `json:"block_inbound"`          // voluto dal config (il demone lo applica solo in enforce)
+	AllowInbound         []string            `json:"allow_inbound"`
+	ManualInbound        bool                `json:"manual_inbound"`
+	ExpectEgress         map[string][]string `json:"expect_egress"`
+	ManualEgress         bool                `json:"manual_egress"`
+	CanaryEnabled        bool                `json:"canary_enabled"`
+	CanaryDirs           []string            `json:"canary_dirs"`
+	ManualCanary         bool                `json:"manual_canary"`
+	CanaryCandidates     []string            `json:"canary_candidates"` // cartelle comuni che esistono nella home
 }
 
 // canaryCandidates: cartelle di uso comune dove ha senso mettere le esche (solo quelle che esistono).
@@ -183,6 +185,7 @@ func BuildModel(cfgText, home string) Model {
 	m.Features = FeaturesView{
 		BlockPoisoning: eff.BlockPoisoning, ManualBlockPoisoning: ManualKey(cfgText, "block_poisoning"),
 		BlockInbound: eff.BlockInbound, AllowInbound: eff.AllowInbound, ManualInbound: ManualInbound(cfgText),
+		ExpectEgress: eff.ExpectEgress, ManualEgress: ManualKey(cfgText, "expect_egress"),
 		CanaryEnabled: eff.Canary.Enabled, CanaryDirs: eff.Canary.Dirs, ManualCanary: ManualKey(cfgText, "canary"),
 	}
 	for _, d := range canaryCandidates {

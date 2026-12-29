@@ -175,6 +175,7 @@ type WireEvent struct {
 	Scope string `json:"scope,omitempty"`
 	// Detail: solo per Action "net" (segnale dalla rete, internal/netwatch): cosa e' successo, in una frase.
 	// Rule dice il tipo (port-scan | gateway-mac | new-port | inbound-blocked | source-dropped), Dest l'indirizzo coinvolto.
+	// Con Action "egress" c'e' solo se la destinazione non e' tra quelle previste (expect_egress).
 	Detail string `json:"detail,omitempty"`
 	// Replay: evento riletto dallo storico alla connessione (non e' successo adesso). Le UI lo
 	// mostrano ma non lo notificano; la GUI lo scarta se l'ha gia' visto (riconnessione).
@@ -184,7 +185,13 @@ type WireEvent struct {
 // NetNotice: titolo della notifica desktop per un segnale dalla rete. ok=false se non merita una notifica: una porta
 // aperta da un programma locale resta in Eventi, chi sviluppa ne apre di continuo.
 func (ev WireEvent) NetNotice() (title string, ok bool) {
-	if ev.Action != "net" || ev.Replay {
+	if ev.Replay {
+		return "", false
+	}
+	if ev.Action == "egress" && ev.Detail != "" {
+		return "ZeroShield — uscita non prevista", true
+	}
+	if ev.Action != "net" {
 		return "", false
 	}
 	switch ev.Rule {

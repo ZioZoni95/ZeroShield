@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"net/netip"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -67,4 +68,27 @@ func ValidateInbound(entries []string) error {
 		}
 	}
 	return nil
+}
+
+// Match dice se la voce copre questo indirizzo e questa porta.
+func (a Access) Match(ip netip.Addr, port uint16) bool {
+	return a.Port == port && (!a.Net.IsValid() || a.Net.Contains(ip.Unmap()))
+}
+
+// ParseEgress legge expect_egress: programma (percorso assoluto) -> destinazioni previste, «porta» o «porta@indirizzo».
+func ParseEgress(m map[string][]string) (map[string][]Access, error) {
+	out := map[string][]Access{}
+	for exe, entries := range m {
+		if !filepath.IsAbs(exe) || exe != filepath.Clean(exe) || strings.ContainsAny(exe, "*?[\x00\n\r\t") {
+			return nil, fmt.Errorf("expect_egress: %q: serve un percorso assoluto pulito, senza glob", exe)
+		}
+		for _, e := range entries {
+			a, err := ParseAccess(e)
+			if err != nil {
+				return nil, fmt.Errorf("expect_egress: %w", err)
+			}
+			out[exe] = append(out[exe], a)
+		}
+	}
+	return out, nil
 }

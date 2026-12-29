@@ -80,6 +80,7 @@ await page.addInitScript((status) => {
     TrayEnabled: async () => window.__tray,
     SetTrayEnabled: async (on) => { window.__trayCalls.push(on); window.__tray = on; },
     ApplyInbound: async (on, ports) => { window.__inCalls.push([on, ports]); window.__rm.features.block_inbound = on; window.__rm.features.allow_inbound = ports; },
+    ApplyEgress: async m => { window.__egCalls = [...(window.__egCalls || []), m]; window.__rm.features.expect_egress = m; },
     ApplyFeatures: async (poison, canary, dirs) => { window.__featCalls.push([poison, canary, dirs]); },
     HardenPreview: async (p) => { window.__hardPrev.push(p); return 'diff finto per ' + p + '\n+ ufw default deny incoming'; },
     HardenApply: async (p) => { window.__hardApply.push(p); },
@@ -1148,7 +1149,7 @@ for (const v of ['guide', 'config']) {
   await page.click('#sidebar button[data-view="features"]');
   await page.waitForSelector('#fn-root .fn-card');
   const titles = await page.evaluate(() => [...document.querySelectorAll('#fn-root .fn-head b')].map(b => b.textContent));
-  check('funzioni: nove schede (segreti, rete, ingresso, canary, avvio, icona, hardening, VPN, FIDO2)', titles.length === 9 && titles.some(t => t.includes('in ingresso')) && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
+  check('funzioni: dieci schede (segreti, rete, ingresso, uscite, canary, avvio, icona, hardening, VPN, FIDO2)', titles.length === 10 && titles.some(t => t.includes('in ingresso')) && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
   check('funzioni: il canary spento mostra le cartelle da scegliere', (await page.locator('#fn-root [data-dir]').count()) === 2);
   check('funzioni: l\'icona (accesa) risulta Attiva', (await page.textContent('#fn-tray')).includes('Attiva'));
 
@@ -1251,6 +1252,23 @@ for (const v of ['guide', 'config']) {
   const body = await page.textContent('#ev-body');
   check('uscita: la riga mostra programma e destinazione', body.includes('/usr/bin/python3.12') && body.includes('203.0.113.9:443') && body.includes('Uscita'));
   check('uscita: la rete locale e distinta da Internet', body.includes('rete locale') && body.includes('10.209.4.1:6443'));
+  await page.evaluate(() => window.__emit('shield:event', { time: '2026-10-05T12:30:02Z', action: 'egress', pid: 7003, comm: 'git', exe: '/usr/bin/git', rule: 'ssh-keys', inode: 0, dest: '[2001:db8::9]:22', scope: 'internet', detail: 'destinazione non prevista per git' }));
+  await page.waitForFunction(() => document.querySelector('#ev-body').textContent.includes('Uscita non prevista'));
+  await page.click('#ev-body [data-expect="[2001:db8::9]:22"]');
+  await page.click('#dlg-ok');
+  await page.waitForFunction(() => (window.__egCalls || []).length === 1);
+  check('uscita: «Segna come prevista» salva programma, porta e indirizzo (IPv6)', JSON.stringify(await page.evaluate(() => window.__egCalls[0])) === '{"/usr/bin/git":["22@2001:db8::9"]}');
+  await page.click('#sidebar button[data-view="features"]');
+  await page.waitForFunction(() => (document.querySelector('#fn-egress') || {}).value === '/usr/bin/git 22@2001:db8::9');
+  await page.fill('#fn-egress', 'kubectl 443');
+  await page.click('#fn-egress-save');
+  await page.waitForTimeout(100);
+  check('uscita: una riga senza percorso assoluto non si salva', await page.evaluate(() => window.__egCalls.length) === 1);
+  await page.fill('#fn-egress', '/opt/mia app/x 443 6443@192.0.2.0/24');
+  await page.click('#fn-egress-save');
+  await page.waitForFunction(() => window.__egCalls.length === 2);
+  check('uscita: elenco scritto a mano, percorso con spazi', JSON.stringify(await page.evaluate(() => window.__egCalls[1])) === '{"/opt/mia app/x":["443","6443@192.0.2.0/24"]}');
+  await page.click('#sidebar button[data-view="events"]');
   await page.click('#ev-bar [data-t="egress"]');
   await page.waitForTimeout(150);
   const onlyEg = await page.evaluate(() => [...document.querySelectorAll('#ev-body tr')].slice(1).every(r => r.textContent.includes('Uscita')) && document.querySelectorAll('#ev-body tr').length > 2);

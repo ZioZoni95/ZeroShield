@@ -265,6 +265,7 @@ func (a *App) ApplyRules(c rules.Choice) error {
 		c.Interface = have.Interface
 		c.BlockPoisoning, c.Canary = have.BlockPoisoning, have.Canary
 		c.BlockInbound, c.AllowInbound = have.BlockInbound, have.AllowInbound
+		c.ExpectEgress = have.ExpectEgress
 	}
 	next, err := rules.Apply(cur, c)
 	if err != nil {
@@ -411,6 +412,27 @@ func (a *App) ApplyInbound(block bool, allow []string) error {
 		return err
 	}
 	have.BlockInbound, have.AllowInbound = block, allow
+	next, err := rules.Apply(cur, have)
+	if err != nil {
+		return err
+	}
+	if err := rules.Validate(next); err != nil {
+		return fmt.Errorf("il demone rifiuterebbe questa configurazione: %w", err)
+	}
+	return svc.ApplyConfig(next)
+}
+
+// ApplyEgress salva le uscite previste (programma -> «porta» o «porta@indirizzo»). Solo avvisi, nessun blocco.
+func (a *App) ApplyEgress(expect map[string][]string) error {
+	cur := svc.ReadConfig()
+	if _, err := os.Stat(svc.ConfigPath); err != nil {
+		return fmt.Errorf("config di sistema assente: installa prima il servizio")
+	}
+	have, err := rules.Parse(cur)
+	if err != nil {
+		return err
+	}
+	have.ExpectEgress = expect
 	next, err := rules.Apply(cur, have)
 	if err != nil {
 		return err

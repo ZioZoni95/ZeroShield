@@ -557,13 +557,18 @@ Opzioni:
 			log.Printf("⚠️ ring buffer delle connessioni in uscita: %v", err)
 		} else {
 			defer egRd.Close()
-			go audit.RunEgress(egRd, mgr.RuleName, exeIdx.Resolve, func(ev audit.EgressEvent) {
+			expect, _ := config.ParseEgress(cfg.ExpectEgress) // gia' controllato da Validate
+			go audit.RunEgress(egRd, mgr.RuleName, exeIdx.Resolve, expect, func(ev audit.EgressEvent) {
 				if srv == nil {
 					return
 				}
+				detail := ""
+				if ev.Odd {
+					detail = "destinazione non prevista per " + ev.Comm
+				}
 				srv.Publish(ipc.WireEvent{
 					Action: "egress", PID: ev.PID, Comm: ev.Comm, Exe: ev.Exe, Rule: ev.Rule,
-					Dest: ev.Dest, Scope: ev.Scope,
+					Dest: ev.Dest, Scope: ev.Scope, Detail: detail,
 				})
 			})
 			log.Println("📤 Audit delle connessioni in uscita attivo (solo registro).")

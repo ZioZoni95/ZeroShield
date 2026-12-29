@@ -453,7 +453,7 @@ func TestAllowDirsRoundTripAndManual(t *testing.T) {
 }
 
 func TestInboundRoundTripAndManual(t *testing.T) {
-	text, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []string{"22@192.0.2.5", "8080", "8080"}})
+	text, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []string{"22@192.0.2.5", "8080", "8080"}, ExpectEgress: map[string][]string{"/usr/bin/k": {"443", "443"}, "/usr/bin/vuoto": {}}})
 	if err != nil || !strings.Contains(text, "block_inbound: true") || !strings.Contains(text, `allow_inbound: [22@192.0.2.5, "8080"]`) {
 		t.Fatalf("%v\n%s", err, text)
 	}
@@ -461,11 +461,11 @@ func TestInboundRoundTripAndManual(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := Parse(text)
-	if err != nil || !c.BlockInbound || len(c.AllowInbound) != 2 {
+	if err != nil || !c.BlockInbound || len(c.AllowInbound) != 2 || len(c.ExpectEgress) != 1 || len(c.ExpectEgress["/usr/bin/k"]) != 1 {
 		t.Fatalf("%+v %v", c, err)
 	}
 	for _, replace := range []bool{true, false} {
-		if m := mergeChoice(c, Choice{}, replace); !m.BlockInbound || len(m.AllowInbound) != 2 {
+		if m := mergeChoice(c, Choice{}, replace); !m.BlockInbound || len(m.AllowInbound) != 2 || len(m.ExpectEgress) != 1 {
 			t.Errorf("un profilo importato (replace=%v) non deve togliere il blocco: %+v", replace, m)
 		}
 	}

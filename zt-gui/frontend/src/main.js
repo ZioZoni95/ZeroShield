@@ -1,6 +1,6 @@
 // ZeroShield GUI — client IPC: primo paint via GetStatus, poi push live.
 // Solo lettura: nessun'azione privilegiata da qui (cambio mode via config+restart).
-import {GetStatus, SocketPath, Version, ServiceState, ServiceInstall, ServiceInstallAs, ServiceStart, ServiceStop, BootEnabled, SetBootEnabled, ConfigMode, SetConfigMode, ConfigText, Preflight, RulesModel, CheckProgram, ApplyRules, MakeTrusted, PreviewPaths, PickPath, ApplyInterfaces, ApplyInbound, ApplyFeatures, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff, ExportProfile, ChooseProfile, PreviewProfile, ApplyProfile, FrontendReady} from '../wailsjs/go/main/App.js';
+import {GetStatus, SocketPath, Version, ServiceState, ServiceInstall, ServiceInstallAs, ServiceStart, ServiceStop, BootEnabled, SetBootEnabled, ConfigMode, SetConfigMode, ConfigText, Preflight, RulesModel, CheckProgram, ApplyRules, MakeTrusted, PreviewPaths, PickPath, ApplyInterfaces, ApplyInbound, ApplyEgress, ApplyFeatures, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff, ExportProfile, ChooseProfile, PreviewProfile, ApplyProfile, FrontendReady} from '../wailsjs/go/main/App.js';
 import {createRulesView} from './rules.js';
 import {createFeaturesView} from './features.js';
 import {createProfileView} from './profile.js';
@@ -582,7 +582,7 @@ function filterEvents() {
     });
 }
 
-const evSev = e => (e.action === 'blocked' || e.action === 'killed' || isIntrusion(e) || isInboundBlock(e)) ? 0 : ((e.canary || (e.action === 'egress' && e.scope === 'internet')) ? 1 : 2);
+const evSev = e => (e.action === 'blocked' || e.action === 'killed' || isIntrusion(e) || isInboundBlock(e)) ? 0 : ((e.canary || (e.action === 'egress' && (e.detail || e.scope === 'internet'))) ? 1 : 2);
 
 // Etichetta e classe riga di un evento (condivise da tabella piatta e raggruppata).
 function evTag(e) {
@@ -598,6 +598,7 @@ function evTag(e) {
             ? [`<span class="tag tag-canary">${ICO_WARN} Rete</span>`, 'row-canary']
             : [`<span class="tag tag-audit">${ICO_AUDIT} Rete</span>`, 'row-audit'];
     }
+    if (e.action === 'egress' && e.detail) return [`<span class="tag tag-canary">${ICO_WARN} Uscita non prevista</span>`, 'row-canary'];
     if (e.action === 'egress') {
         return e.scope === 'internet'
             ? ['<span class="tag tag-egress">Uscita</span>', 'row-egress']
@@ -625,7 +626,8 @@ function evProgCell(e, extra) {
     const dest = e.action === 'egress' ? ` → <b>${esc(e.dest || '')}</b>` : '';
     // Come un antivirus: un blocco dice anche cosa fare. «Consenti…» autorizza e applica (rules.js allowNow).
     const hint = e.action === 'blocked' && !e.canary && e.exe
-        ? `<div class="ev-hint">Non è tra i programmi autorizzati per «${esc(friendlyRule(e.rule))}». Lo riconosci? <button class="linklike" data-allow="${esc(e.rule)}" data-exe="${esc(e.exe)}">Consenti…</button></div>` : '';
+        ? `<div class="ev-hint">Non è tra i programmi autorizzati per «${esc(friendlyRule(e.rule))}». Lo riconosci? <button class="linklike" data-allow="${esc(e.rule)}" data-exe="${esc(e.exe)}">Consenti…</button></div>`
+        : e.action === 'egress' && String(e.exe || '').startsWith('/') ? `<div class="ev-hint"><button class="linklike" data-expect="${esc(e.dest)}" data-exe="${esc(e.exe)}">Segna come prevista…</button></div>` : '';
     return `<div class="ev-prog"><b>${esc(name)}</b>${extra || ''}</div><div class="ev-path mono">${esc(path)}${dest}</div>${hint}`;
 }
 
@@ -731,6 +733,9 @@ function wireEventLinks() {
     document.querySelectorAll('#ev-body .linklike[data-allow]').forEach(l => {
         l.onclick = () => rulesView.allowNow(l.dataset.exe, l.dataset.allow).catch(e => toast(String(e && e.message || e), true));
     });
+    document.querySelectorAll('#ev-body .linklike[data-expect]').forEach(l => {
+        l.onclick = () => featuresView.expectEgress(l.dataset.exe, l.dataset.expect).catch(e => toast(String(e && e.message || e), true));
+    });
     document.querySelectorAll('#ev-body .linklike[data-rule]').forEach(l => {
         l.onclick = () => { evSearch = l.dataset.rule; evType = 'all'; render(); };
     });
@@ -739,7 +744,7 @@ function wireEventLinks() {
 // La pagina Funzioni (un pulsante per funzione) vive in features.js.
 const featuresView = createFeaturesView({
     content, esc,
-    api: {RulesModel, ApplyFeatures, ApplyInbound, BootEnabled, SetBootEnabled, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff},
+    api: {RulesModel, ApplyFeatures, ApplyInbound, ApplyEgress, BootEnabled, SetBootEnabled, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff},
     getStatus: () => status, confirmDialog, toast,
     goto: v => go(v),
     switchMode: next => switchMode(next),

@@ -155,8 +155,10 @@ type Config struct {
 	BlockSubnets   []string `yaml:"block_subnets"`
 	BlockInbound   bool     `yaml:"block_inbound"` // scarta le nuove connessioni TCP dalla rete (solo in enforce)
 	AllowInbound   []string `yaml:"allow_inbound"` // chi entra lo stesso: «porta» o «porta@indirizzo» (ParseAccess)
-	Rules          []Rule   `yaml:"rules"`         // sostituisce le regole del profilo
-	ExtraRules     []Rule   `yaml:"extra_rules"`   // si aggiunge a quelle del profilo
+	// ExpectEgress: programma -> destinazioni previste. Fuori elenco = avviso, mai un blocco (ParseEgress).
+	ExpectEgress map[string][]string `yaml:"expect_egress"`
+	Rules        []Rule              `yaml:"rules"`       // sostituisce le regole del profilo
+	ExtraRules   []Rule              `yaml:"extra_rules"` // si aggiunge a quelle del profilo
 	// Ritocchi alle regole del profilo senza riscriverle (li gestisce la GUI, ma valgono anche a mano):
 	AllowExtra    map[string][]string `yaml:"allow_extra"`   // regola -> percorsi ASSOLUTI di binari da aggiungere ad allow
 	AllowDirs     map[string][]string `yaml:"allow_dirs"`    // regola -> cartelle della home dove gli eseguibili dell'utente sono autorizzati (a mano, non dalla GUI)
@@ -573,6 +575,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := ValidateInbound(c.AllowInbound); err != nil {
+		return err
+	}
+	if _, err := ParseEgress(c.ExpectEgress); err != nil {
 		return err
 	}
 	if c.Canary.Enabled {

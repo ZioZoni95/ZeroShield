@@ -11,11 +11,26 @@ export function validAccess(x) {
     return !!m && +m[1] >= 1 && +m[1] <= 65535;
 }
 
+// Uscite previste come testo: una riga per programma, «/percorso porta@indirizzo porta…». Il percorso puo' avere spazi.
+export const egressText = m => Object.entries(m || {}).sort().map(([exe, l]) => [exe, ...l].join(' ')).join('\n');
+export function parseEgress(text) {
+    const out = {};
+    for (const line of text.split('\n').map(l => l.trim()).filter(Boolean)) {
+        const words = line.split(/\s+/), dests = [];
+        while (words.length && validAccess(words[words.length - 1])) dests.unshift(words.pop());
+        const exe = words.join(' ');
+        if (!exe.startsWith('/') || !dests.length) throw new Error(`Riga non valida: «${line}». Serve /percorso/programma seguito da porta o porta@indirizzo.`);
+        out[exe] = [...(out[exe] || []), ...dests];
+    }
+    return out;
+}
+
 export function createFeaturesView(d) {
     const {content, esc, api, getStatus, confirmDialog, toast, goto, switchMode} = d;
     let model = null, boot = null, tray = null, loading = false, busy = '';
     let dirs = new Set();      // cartelle scelte per il canary (bozza finche' non si preme Attiva)
     let dirsInit = false;
+    let egress = null;         // uscite previste (testo in bozza; null = quelle del config)
     let ports = null;          // porte aperte in ingresso (testo in bozza; null = quelle del config)
     let hardProfile = '';      // profilo scelto per l'hardening (vuoto = quello del config)
 
@@ -83,6 +98,15 @@ export function createFeaturesView(d) {
              ${manualIn ? '<div class="rl-help">Nel config <code>block_inbound</code> o <code>allow_inbound</code> è scritto a mano: il pulsante è spento. Modificalo lì.</div>' : ''}`,
             toggle('fn-inbound', inWant, ['Attivo', 'Spento'], manualIn || !model)));
 
+        // Uscite previste (solo avvisi)
+        const eg = f.expect_egress || {}, nEg = Object.keys(eg).length, manualEg = !!f.manual_egress;
+        cards.push(card('Uscite previste', nEg ? `Avvisa per ${nEg} programm${nEg === 1 ? 'a' : 'i'}` : 'Nessun elenco', nEg ? 'on' : 'off',
+            `Dove può collegarsi un programma dopo aver letto un tuo segreto. Se va altrove ricevi un avviso: <b>non viene bloccato</b>. Chi non è in elenco resta solo registrato in Eventi.
+             <textarea id="fn-egress" rows="3" spellcheck="false" aria-label="Uscite previste, una riga per programma" placeholder="/usr/bin/kubectl 6443@192.0.2.0/24 443" ${manualEg || !model ? 'disabled' : ''}>${esc(egress === null ? egressText(eg) : egress)}</textarea>
+             <div class="rl-help">Una riga per programma: percorso, poi <code>porta@indirizzo</code>, <code>porta@rete</code> o solo <code>porta</code> (ovunque). Più comodo: in Eventi, su un’uscita, «Segna come prevista…».</div>
+             ${manualEg ? '<div class="rl-help">Nel config <code>expect_egress</code> è scritto a mano: modificalo lì.</div>' : ''}`,
+            `<button class="chip" id="fn-egress-save" ${manualEg || !model ? 'disabled' : ''}>Salva elenco</button>`));
+
         // 4. Anti-ransomware (canary)
         const cOn = !!canary.active;
         const cWant = !!(canary.enabled || f.canary_enabled);
@@ -138,7 +162,7 @@ export function createFeaturesView(d) {
         const root = document.getElementById('fn-root');
         // Tre gruppi, nell'ordine in cui servono: cosa protegge, come si comporta il programma, strumenti avanzati.
         const group = (t, list) => `<h3 class="sec">${t}</h3><div class="fn-grid">${list.join('')}</div>`;
-        root.innerHTML = group('Protezione', cards.slice(0, 4)) + group('Comportamento', cards.slice(4, 6)) + group('Strumenti avanzati', cards.slice(6))
+        root.innerHTML = group('Protezione', cards.slice(0, 5)) + group('Comportamento', cards.slice(5, 7)) + group('Strumenti avanzati', cards.slice(7))
             + (busy ? `<div class="rl-bar">${esc(busy)}</div>` : '');
         bind();
     }
@@ -177,6 +201,14 @@ export function createFeaturesView(d) {
         if (bi) bi.onclick = () => applyInbound(!model.features.block_inbound);
         const ps = $('fn-ports-save');
         if (ps) ps.onclick = () => applyInbound(true);
+        const et = $('fn-egress');
+        if (et) et.oninput = () => { egress = et.value; };
+        const es = $('fn-egress-save');
+        if (es) es.onclick = async () => {
+            let next;
+            try { next = parseEgress(et.value); } catch (e) { toast(e.message, true); return; }
+            await run('Salvo le uscite previste…', async () => { await api.ApplyEgress(next); egress = null; }, 'Uscite previste salvate.');
+        };
         const c = $('fn-canary');
         if (c) c.onclick = async () => {
             const f = model.features, st = getStatus() || {}, wantOn = !((st.canary && st.canary.active) || f.canary_enabled);
@@ -256,5 +288,20 @@ export function createFeaturesView(d) {
         if (!model) load();
     }
 
-    return {render, reset: () => { model = null; dirsInit = false; }};
+    // Dagli Eventi: aggiunge «porta@indirizzo» alle uscite previste del programma.
+    async function expectEgress(exe, dest) {
+        exe = exe.replace(/ \(deleted\)$/, '');
+        const m = /^\[?(.*?)\]?:(\d+)$/.exec(dest), entry = m && `${m[2]}@${m[1]}`;
+        if (!m || !validAccess(entry)) { toast('Destinazione non riconosciuta: ' + dest, true); return; }
+        const f = (await api.RulesModel()).features;
+        if (f.manual_egress) { toast('Nel config expect_egress è scritto a mano: modificalo lì.', true); return; }
+        const all = f.expect_egress || {}, have = all[exe] || [];
+        const first = have.length ? '' : ' È la prima per questo programma: da ora le <b>altre</b> destinazioni daranno un avviso, finché non aggiungi anche quelle.';
+        if (!await confirmDialog({title: 'Destinazione prevista?', body: `<span class="rl-mono">${esc(exe)}</span> → <b>${esc(dest)}</b>.${first} Nessuna connessione viene bloccata. Il servizio si riavvia (password di sistema).`, ok: 'Prevista'})) return;
+        await api.ApplyEgress({...all, [exe]: [...have, entry]});
+        model = null; egress = null;
+        toast('Destinazione aggiunta alle uscite previste.');
+    }
+
+    return {render, expectEgress, reset: () => { model = null; dirsInit = false; }};
 }

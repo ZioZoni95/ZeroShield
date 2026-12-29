@@ -5,6 +5,13 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.46': {
+        title: 'Novità della versione 0.0.46',
+        items: [
+            ['Uscite previste', 'Per ogni programma puoi dire dove è normale che si colleghi dopo aver letto un tuo segreto. Se va altrove ricevi un avviso. In Eventi basta «Segna come prevista…».'],
+        ],
+        note: 'Solo avvisi: nessuna connessione in uscita viene bloccata.',
+    },
     '0.0.45': {
         title: 'Novità della versione 0.0.45',
         items: [
