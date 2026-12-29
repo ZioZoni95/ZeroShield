@@ -4,7 +4,7 @@ Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
 ## [0.0.44] — 2026-12-29
 
-Blocco delle connessioni in ingresso, e blocchi di rete visibili. **Filtro provato su un kernel reale con pacchetti sintetici (`BPF_PROG_TEST_RUN`); non ancora con una connessione vera da un altro dispositivo.**
+Blocco delle connessioni in ingresso, e blocchi di rete visibili. **Filtro provato su un kernel reale con pacchetti sintetici (`BPF_PROG_TEST_RUN`) e dal vivo il 2026-12-29: un telefono sulla stessa rete Wi-Fi, verso una porta pubblicata da Docker, bloccato e visibile in Eventi e Radar.**
 
 - **`block_inbound`** (spento di default, da Funzioni): XDP scarta i TCP senza ACK né RST, cioè chi apre una connessione dalla rete, su IPv4 e IPv6. Agisce prima di Docker, quindi vale anche per le porte pubblicate dai container. Le connessioni aperte dal PC non cambiano e non serve tenerne lo stato. Solo in `enforce`. `allow_inbound: [22, …]` elenca le porte che restano aperte.
 - Header TCP spezzati in frammenti e catene IPv6 oltre il limite: con il blocco acceso si scartano, per non essere una scappatoia.

@@ -472,7 +472,7 @@ di prova: scrivere un hook in più su `file_permission` o cambiare la chiave dei
 * Il blocco è stato visto su un solo PC e con un file finto (vedi lo stato sopra): `file_truncate`, `deny_write` e le protezioni predefinite con i programmi veri non sono stati provati.
 * **Blocco delle connessioni in ingresso** (`block_inbound`, 0.0.44, spento di default, solo in `enforce`): copre il **TCP** sulle interfacce filtrate da XDP.
   Non copre UDP, il traffico dentro una VPN (`ppp`/`tun`) e quello tra container. Chi usa il PC come server o ospita VM in bridge sulla scheda di rete
-  deve elencare le porte in `allow_inbound`. Provato con pacchetti sintetici su un kernel reale, non ancora da un altro dispositivo.
+  deve elencare le porte in `allow_inbound`. Provato dal vivo su IPv4 via Wi-Fi (telefono → porta di un container); IPv6 e `allow_inbound` solo con pacchetti sintetici.
 * **Segnali di intrusione dalla rete** (0.0.43: scansione di porte, gateway sostituito, porta aperta): avvisano e **non bloccano** da soli.
   Sfuggono: scansioni lente (meno di 10 porte al minuto) o distribuite, IPv6, UDP e quelle con ACK; interfacce non filtrate da XDP
   (VPN `ppp`/`tun`); un gateway già falso all'avvio; porte aperte per meno di un rescan. Un gateway ridondato può dare un falso avviso. Non ancora visti con un attacco vero.
