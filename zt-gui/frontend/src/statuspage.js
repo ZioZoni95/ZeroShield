@@ -2,7 +2,7 @@
 //
 // Per chi non conosce il progetto contano tre cose: sono protetto?, cosa devo fare adesso?, cosa e'
 // successo? I numeri tecnici (hook LSM, XDP, binari autorizzati) restano disponibili ma ripiegati.
-import {friendlyRule, isIntrusion, recentIntrusions} from './names.js';
+import {friendlyRule, isIntrusion, isInboundBlock, recentIntrusions} from './names.js';
 
 const base = p => String(p || '').replace(/ \(deleted\)$/, '').split('/').pop();
 
@@ -89,7 +89,7 @@ const sentence = (e, esc, fmtTime) => {
     if (e.action === 'net' || e.action === 'egress') {
         const who = esc(e.action === 'net' && e.dest ? e.dest : base(e.exe || e.comm || '?'));
         const txt = e.action === 'net' ? `<b>${who}</b> ${esc(e.detail || '')}` : `<b>${who}</b> si è collegato a ${esc(e.dest || '?')} dopo aver letto «${esc(friendlyRule(e.rule))}»`;
-        return `<li><span class="ev-dot ${isIntrusion(e) ? 'canary' : 'audit'}" aria-hidden="true"></span><span class="ev-what">${txt}</span><span class="rl-d mono ev-time">${esc(fmtTime(e.time))}</span></li>`;
+        return `<li><span class="ev-dot ${isInboundBlock(e) ? 'blocked' : isIntrusion(e) ? 'canary' : 'audit'}" aria-hidden="true"></span><span class="ev-what">${txt}</span><span class="rl-d mono ev-time">${esc(fmtTime(e.time))}</span></li>`;
     }
     const what = e.canary ? `esca canary toccata (${esc(e.kind || e.action)})` : `<b>${esc(base(e.exe || e.comm || '?'))}</b> ha letto «${esc(friendlyRule(e.rule))}»`;
     const how = e.canary ? '' : (e.action === 'blocked' ? ' · <b class="ev-bl">bloccato</b>' : ' <span class="rl-d">· solo osservato</span>');
@@ -108,7 +108,7 @@ export function statusHtml({status, events, esc, fmtTime, icons, appVersion, dae
     const h = hero(status, events), ms = modeSummary(status);
     let nB = 0, nA = 0, nC = 0;
     (events || []).forEach(e => { if (e.canary) nC++; else if (e.action === 'blocked') nB++; else if (e.action !== 'egress' && e.action !== 'net') nA++; });
-    const drops = (status.top_sources || []).reduce((a, s) => a + (s.total || 0), 0);
+    const drops = status.drops_total || (status.top_sources || []).reduce((a, s) => a + (s.total || 0), 0);
     const items = todo(status, events, svcOk), doneN = items.filter(i => i.ok === true).length, countN = items.filter(i => i.ok !== null).length;
     // Prima cio' che chiede un'azione, poi il resto: chi apre la pagina vede subito cosa manca.
     const ordered = [...items.filter(i => i.ok === false), ...items.filter(i => i.ok !== false)];

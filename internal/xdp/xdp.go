@@ -100,6 +100,29 @@ func ReadScans(m *ebpf.Map) []ScanStat {
 	return out
 }
 
+// InboundStat: connessioni TCP in ingresso bloccate, per sorgente e porta (struct inbound_key/inbound_stat).
+type InboundStat struct {
+	IP    string
+	Port  uint16
+	Count uint64
+}
+
+// ReadInbound legge chi e' stato bloccato da block_inbound. IPv4 arriva come ::ffff:a.b.c.d e net.IP lo scrive puntato.
+func ReadInbound(m *ebpf.Map) []InboundStat {
+	var out []InboundStat
+	var k struct {
+		Addr [16]byte
+		Port uint16
+		Pad  uint16
+	}
+	var v struct{ Count, LastNs uint64 }
+	it := m.Iterate()
+	for it.Next(&k, &v) {
+		out = append(out, InboundStat{IP: IPString6(k.Addr), Port: k.Port, Count: v.Count})
+	}
+	return out
+}
+
 // xdpStat6 rispecchia struct xdp_stat6 in zerotrust.c (16 byte: 4+4+8).
 type xdpStat6 struct {
 	Poison uint32

@@ -10,6 +10,7 @@ export function createFeaturesView(d) {
     let model = null, boot = null, tray = null, loading = false, busy = '';
     let dirs = new Set();      // cartelle scelte per il canary (bozza finche' non si preme Attiva)
     let dirsInit = false;
+    let ports = null;          // porte aperte in ingresso (testo in bozza; null = quelle del config)
     let hardProfile = '';      // profilo scelto per l'hardening (vuoto = quello del config)
 
     async function load() {
@@ -42,6 +43,8 @@ export function createFeaturesView(d) {
 
     function paint() {
         if (!content || !document.getElementById('fn-root')) return;
+        // Ogni stato del demone ridisegna la pagina: non mentre si scrivono le porte, o il campo perde il cursore.
+        if (!busy && document.activeElement && document.activeElement.id === 'fn-ports') return;
         const st = getStatus() || {};
         const f = (model && model.features) || {};
         const mode = st.mode || '?';
@@ -64,7 +67,16 @@ export function createFeaturesView(d) {
             toggle('fn-poison', poisonOn, ['Attivo', 'Spento'], manualPoison || !model) +
             ` <button class="linklike" data-go="net">Scegli le interfacce →</button>`));
 
-        // 3. Anti-ransomware (canary)
+        // 3. Connessioni in ingresso
+        const inWant = !!f.block_inbound, inOn = !!st.block_inbound, manualIn = !!f.manual_inbound;
+        const saved = (f.allow_inbound || []).join(', ');
+        cards.push(card('Blocca connessioni in ingresso', inOn ? 'Attivo' : inWant ? 'In pausa: sei in Solo osserva' : 'Spento', inOn ? 'on' : inWant ? 'warn' : 'off',
+            `Scarta chi prova a collegarsi a questo PC dalla rete, anche ai container Docker. Quello che apri tu (siti, VPN, SSH verso altri) continua a funzionare. Copre il TCP sulle interfacce filtrate; non l’UDP né il traffico che arriva dentro una VPN.
+             <div class="fn-dirs"><label for="fn-ports">Porte da lasciare aperte:</label> <input type="text" id="fn-ports" inputmode="numeric" placeholder="nessuna, oppure 22, 8080" value="${esc(ports === null ? saved : ports)}" ${manualIn || !model ? 'disabled' : ''}>${inWant && !manualIn ? ' <button class="chip" id="fn-ports-save">Salva porte</button>' : ''}</div>
+             ${manualIn ? '<div class="rl-help">Nel config <code>block_inbound</code> o <code>allow_inbound</code> è scritto a mano: il pulsante è spento. Modificalo lì.</div>' : ''}`,
+            toggle('fn-inbound', inWant, ['Attivo', 'Spento'], manualIn || !model)));
+
+        // 4. Anti-ransomware (canary)
         const cOn = !!canary.active;
         const cWant = !!(canary.enabled || f.canary_enabled);
         const cState = cOn ? 'Attivo' : cWant ? 'Voluto ma non partito' : 'Spento';
@@ -81,17 +93,17 @@ export function createFeaturesView(d) {
             toggle('fn-canary', cOn || cWant, ['Attivo', 'Spento'], manualCanary || !model) +
             (cOn ? ` <span class="rl-d">${mode === 'enforce' ? 'Uccide i programmi che toccano le esche.' : 'Solo avvisi (Solo osserva).'}</span>` : '')));
 
-        // 4. Avvio all'accensione
+        // 5. Avvio all'accensione
         cards.push(card('Avvio all’accensione', boot === null ? 'Non disponibile' : boot ? 'Attivo' : 'Spento', boot ? 'on' : 'off',
             `Il demone parte da solo a ogni accensione del computer. Se lo spegni, dopo un riavvio il PC resta <b>senza protezione</b> finché non lo avvii tu.`,
             boot === null ? '' : toggle('fn-boot', boot, ['Attivo', 'Spento'], false)));
 
-        // 5. Icona nella barra
+        // 6. Icona nella barra
         cards.push(card('Icona nella barra', tray === null ? 'Non disponibile' : tray ? 'Attiva' : 'Spenta', tray ? 'on' : 'off',
             `Mostra lo stato in alto (blu = blocca, arancione = solo osserva, rossa = demone spento) e ti avvisa dei blocchi anche a finestra chiusa. Chiuderla non ferma la protezione.`,
             tray === null ? '' : toggle('fn-tray', tray, ['Attiva', 'Spenta'], false)));
 
-        // 6. Hardening del sistema (script harden_system.sh: sempre con anteprima prima)
+        // 7. Hardening del sistema (script harden_system.sh: sempre con anteprima prima)
         const profiles = ['home', 'corporate', 'public-wifi', 'paranoid'];
         const hp = hardProfile || (model && profiles.includes(model.profile) ? model.profile : 'home');
         cards.push(card('Hardening del sistema', 'Manuale', 'warn',
@@ -100,7 +112,7 @@ export function createFeaturesView(d) {
              <button class="chip" id="fn-harden">Vedi cosa cambierebbe…</button>
              <button class="linklike" id="fn-unharden">Annulla hardening…</button>`));
 
-        // 7. VPN: monitor (sempre) e kill-switch (se il tunnel e' configurato nel file)
+        // 8. VPN: monitor (sempre) e kill-switch (se il tunnel e' configurato nel file)
         const vpn = st.vpn || {};
         const vpnCfg = !!(vpn.enabled && vpn.endpoint && vpn.tunnel);
         const ks = !!vpn.killswitch;
@@ -111,7 +123,7 @@ export function createFeaturesView(d) {
             vpnCfg ? toggle('fn-ks', ks, ['Attivo', 'Spento'], false) + ` <button class="linklike" data-go="net">Stato della rete →</button>`
                    : `<button class="linklike" data-go="net">Vedi lo stato della rete →</button>`));
 
-        // 8. FIDO2: interattivo (chiave fisica, PIN, tocco): solo da terminale
+        // 9. FIDO2: interattivo (chiave fisica, PIN, tocco): solo da terminale
         cards.push(card('Chiave FIDO2 (firma dei commit)', 'Da terminale', 'off',
             `Crea una chiave SSH legata alla tua chiave fisica (serve il PIN e un tocco) e configura git per firmare i commit. È interattiva, quindi non si può fare da qui: lancia nel terminale <code>bash /usr/share/zeroshield/scripts/setup_fido2.sh</code>. <span class="rl-d">Mai eseguito su un sistema vero.</span>`,
             ''));
@@ -119,7 +131,7 @@ export function createFeaturesView(d) {
         const root = document.getElementById('fn-root');
         // Tre gruppi, nell'ordine in cui servono: cosa protegge, come si comporta il programma, strumenti avanzati.
         const group = (t, list) => `<h3 class="sec">${t}</h3><div class="fn-grid">${list.join('')}</div>`;
-        root.innerHTML = group('Protezione', cards.slice(0, 3)) + group('Comportamento', cards.slice(3, 5)) + group('Strumenti avanzati', cards.slice(5))
+        root.innerHTML = group('Protezione', cards.slice(0, 4)) + group('Comportamento', cards.slice(4, 6)) + group('Strumenti avanzati', cards.slice(6))
             + (busy ? `<div class="rl-bar">${esc(busy)}</div>` : '');
         bind();
     }
@@ -144,6 +156,20 @@ export function createFeaturesView(d) {
             run(on ? 'Accendo il filtro…' : 'Spengo il filtro…',
                 () => api.ApplyFeatures(on, !!(f.canary_enabled), [...dirs]), on ? 'Filtro di rete acceso.' : 'Filtro di rete spento.');
         };
+        const applyInbound = async on => {
+            const list = ($('fn-ports').value || '').split(/[\s,;]+/).filter(Boolean);
+            if (list.some(x => !/^\d{1,5}$/.test(x) || +x < 1 || +x > 65535)) { toast('Porte non valide: numeri da 1 a 65535, separati da virgola.', true); return; }
+            const nums = list.map(Number);
+            if (on && !await confirmDialog({title: 'Bloccare le connessioni in ingresso?', body: `Dalla rete nessuno potrà aprire una connessione TCP verso questo PC${nums.length ? `, tranne che sulle porte <b>${esc(nums.join(', '))}</b>` : ''}. Se usi questo PC come server, o ci entri via SSH, aggiungi prima la porta. Il servizio si riavvia (password di sistema).`, ok: 'Blocca'})) return;
+            if (!on && !await confirmDialog({title: 'Togliere il blocco in ingresso?', body: 'I servizi in ascolto su questo PC torneranno raggiungibili dalla rete, se il firewall lo permette. Il servizio si riavvia (password di sistema).', ok: 'Togli il blocco', danger: true})) return;
+            await run(on ? 'Blocco le connessioni in ingresso…' : 'Tolgo il blocco…', async () => { await api.ApplyInbound(on, nums); ports = null; }, on ? 'Connessioni in ingresso bloccate.' : 'Blocco in ingresso tolto.');
+        };
+        const pi = $('fn-ports');
+        if (pi) pi.oninput = () => { ports = pi.value; };
+        const bi = $('fn-inbound');
+        if (bi) bi.onclick = () => applyInbound(!model.features.block_inbound);
+        const ps = $('fn-ports-save');
+        if (ps) ps.onclick = () => applyInbound(true);
         const c = $('fn-canary');
         if (c) c.onclick = async () => {
             const f = model.features, st = getStatus() || {}, wantOn = !((st.canary && st.canary.active) || f.canary_enabled);

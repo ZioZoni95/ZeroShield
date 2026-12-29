@@ -68,7 +68,8 @@ Root locale, keylogger e disco non cifrato restano fuori scopo.
 ## Intrusioni dalla rete (2026-12-29)
 
 - [ ] **Da collaudare dal vivo** (0.0.43): `nmap` verso questo PC da un altro dispositivo proprio → avviso «Scansione di porte»; nessun falso avviso in una settimana d'uso in ufficio e con le VPN.
-- [ ] Scansioni IPv6, UDP e lente non viste. Blocco a scelta dell'utente di una sorgente dalla GUI: non fatto (oggi `block_subnets` a mano).
+- [ ] Scansioni IPv6, UDP e lente non viste. Blocco a scelta dell'utente di una singola sorgente dalla GUI: non fatto (oggi `block_subnets` a mano).
+- [ ] **`block_inbound` da collaudare dal vivo** (0.0.44): da un altro dispositivo `nc -vz <PC> 5100` deve andare in timeout e comparire in Eventi e Radar; `allow_inbound` deve lasciar passare. UDP in ingresso non coperto.
 
 ## Programmi aziendali ricompilati (2026-12-04)
 

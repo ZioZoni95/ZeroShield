@@ -627,6 +627,7 @@ func (m model) netView() string {
 	rows := []string{
 		fmt.Sprintf("XDP su: %s", xdp),
 		fmt.Sprintf("Drop poisoning (5355/5353/137/138): %v", s.BlockPoisoning),
+		fmt.Sprintf("Connessioni TCP in ingresso bloccate: %v (porte aperte: %v)", s.BlockInbound, s.AllowInbound),
 		"Subnet bloccate:",
 	}
 	if len(s.BlockSubnets) == 0 {

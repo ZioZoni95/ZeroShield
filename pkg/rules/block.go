@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,6 +63,10 @@ type Choice struct {
 	Interface string `yaml:"interface,omitempty" json:"interface"`
 	// BlockPoisoning: nil = come il default del demone (acceso). Solo `false` va scritto: spegne il filtro di rete.
 	BlockPoisoning *bool `yaml:"block_poisoning,omitempty" json:"block_poisoning"`
+	// BlockInbound/AllowInbound: blocco delle connessioni TCP in ingresso e porte lasciate aperte. Restano su questa
+	// macchina: mai nel profilo condiviso, le porte dipendono dai servizi di ognuno.
+	BlockInbound bool     `yaml:"block_inbound,omitempty" json:"block_inbound"`
+	AllowInbound []uint16 `yaml:"allow_inbound,omitempty,flow" json:"allow_inbound"`
 	// Canary: nil = spento.
 	Canary *CanaryChoice `yaml:"canary,omitempty" json:"canary"`
 }
@@ -70,7 +75,7 @@ type Choice struct {
 func (c Choice) Empty() bool {
 	return len(c.EnableGroups) == 0 && len(c.DisableRules) == 0 && len(c.AllowExtra) == 0 &&
 		len(c.AllowDirs) == 0 && len(c.RemoveAllow) == 0 && len(c.RuleModes) == 0 && len(c.ExtraRules) == 0 && c.Interface == "" &&
-		c.BlockPoisoning == nil && c.Canary == nil
+		c.BlockPoisoning == nil && c.Canary == nil && !c.BlockInbound && len(c.AllowInbound) == 0
 }
 
 // uniqKeep toglie i doppioni mantenendo l'ordine (per i percorsi l'ordine e' quello scelto dall'utente).
@@ -148,6 +153,8 @@ func normalize(c Choice) Choice {
 		off := false // acceso = default: non si scrive
 		out.BlockPoisoning = &off
 	}
+	out.BlockInbound = c.BlockInbound
+	out.AllowInbound = slices.Compact(slices.Sorted(slices.Values(c.AllowInbound)))
 	if c.Canary != nil && c.Canary.Enabled {
 		out.Canary = &CanaryChoice{Enabled: true, Dirs: uniqKeep(c.Canary.Dirs)}
 	}
@@ -213,6 +220,9 @@ func validate(c Choice) error {
 		}
 	}
 	if err := config.ValidateInterfaces(c.Interface); err != nil {
+		return err
+	}
+	if err := config.ValidatePorts(c.AllowInbound); err != nil {
 		return err
 	}
 	if c.Canary != nil {
@@ -293,7 +303,7 @@ var ErrManualRules = errors.New("nel config ci sono gia' extra_rules scritte a m
 var ErrManualInterface = errors.New("nel config c'e' gia' `interface` scritta a mano: modificala li' (o toglila per sceglierla dalla GUI)")
 
 // ErrManualFeature: `block_poisoning` o `canary` sono scritte a mano nel config: la GUI non le puo' definire una seconda volta.
-var ErrManualFeature = errors.New("nel config ci sono gia' `block_poisoning` o `canary` scritte a mano: modificale li' (o toglile per usare i pulsanti)")
+var ErrManualFeature = errors.New("nel config ci sono gia' `block_poisoning`, `block_inbound`, `allow_inbound` o `canary` scritte a mano: modificale li' (o toglile per usare i pulsanti)")
 
 // ManualKey dice se il config ha la chiave top-level `key` scritta a mano (fuori dal blocco gestito).
 func ManualKey(text, key string) bool {
@@ -308,6 +318,11 @@ func ManualKey(text, key string) bool {
 	}
 	_, ok := m[key]
 	return ok
+}
+
+// ManualInbound: il blocco delle connessioni in ingresso e' scritto a mano (una delle due chiavi basta).
+func ManualInbound(text string) bool {
+	return ManualKey(text, "block_inbound") || ManualKey(text, "allow_inbound")
 }
 
 // Parse legge le scelte correnti dal blocco gestito. Se le chiavi stanno a mano fuori dal
@@ -349,7 +364,8 @@ func Apply(text string, c Choice) (string, error) {
 	if c.Interface != "" && ManualKey(text, "interface") {
 		return "", ErrManualInterface
 	}
-	if (c.BlockPoisoning != nil && ManualKey(text, "block_poisoning")) || (c.Canary != nil && ManualKey(text, "canary")) {
+	if (c.BlockPoisoning != nil && ManualKey(text, "block_poisoning")) || (c.Canary != nil && ManualKey(text, "canary")) ||
+		((c.BlockInbound || len(c.AllowInbound) > 0) && ManualInbound(text)) {
 		return "", ErrManualFeature
 	}
 	blk, err := Render(c)

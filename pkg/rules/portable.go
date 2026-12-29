@@ -473,11 +473,14 @@ func union(a, b []string) []string {
 // i due dicono cose opposte, vince il profilo.
 func mergeChoice(cur, in Choice, replace bool) Choice {
 	in.AllowDirs = cur.AllowDirs // percorsi personali: un profilo non li porta ne' li toglie
+	in.BlockInbound, in.AllowInbound = cur.BlockInbound, cur.AllowInbound
 	if replace {
 		return in
 	}
 	out := Choice{
 		AllowDirs:    cur.AllowDirs,
+		BlockInbound: cur.BlockInbound,
+		AllowInbound: cur.AllowInbound,
 		EnableGroups: union(cur.EnableGroups, in.EnableGroups),
 		DisableRules: union(cur.DisableRules, in.DisableRules),
 		AllowExtra:   map[string][]string{},

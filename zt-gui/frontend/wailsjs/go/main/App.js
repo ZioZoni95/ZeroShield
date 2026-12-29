@@ -6,6 +6,10 @@ export function ApplyRules(arg1) {
   return window['go']['main']['App']['ApplyRules'](arg1);
 }
 
+export function ApplyInbound(arg1, arg2) {
+  return window['go']['main']['App']['ApplyInbound'](arg1, arg2);
+}
+
 export function ApplyInterfaces(arg1) {
   return window['go']['main']['App']['ApplyInterfaces'](arg1);
 }

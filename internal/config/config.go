@@ -153,8 +153,10 @@ type Config struct {
 	Interface      string   `yaml:"interface"`
 	BlockPoisoning bool     `yaml:"block_poisoning"`
 	BlockSubnets   []string `yaml:"block_subnets"`
-	Rules          []Rule   `yaml:"rules"`       // sostituisce le regole del profilo
-	ExtraRules     []Rule   `yaml:"extra_rules"` // si aggiunge a quelle del profilo
+	BlockInbound   bool     `yaml:"block_inbound"` // scarta le nuove connessioni TCP dalla rete (solo in enforce)
+	AllowInbound   []uint16 `yaml:"allow_inbound"` // porte TCP che restano raggiungibili con block_inbound
+	Rules          []Rule   `yaml:"rules"`         // sostituisce le regole del profilo
+	ExtraRules     []Rule   `yaml:"extra_rules"`   // si aggiunge a quelle del profilo
 	// Ritocchi alle regole del profilo senza riscriverle (li gestisce la GUI, ma valgono anche a mano):
 	AllowExtra    map[string][]string `yaml:"allow_extra"`   // regola -> percorsi ASSOLUTI di binari da aggiungere ad allow
 	AllowDirs     map[string][]string `yaml:"allow_dirs"`    // regola -> cartelle della home dove gli eseguibili dell'utente sono autorizzati (a mano, non dalla GUI)
@@ -556,6 +558,17 @@ func (c *Config) SystemdDropin(home string) string {
 
 // Validate: fallisce presto e con un messaggio utile, invece di fallire piu' tardi
 // dentro il kernel con un errore di permesso non spiegabile.
+// ValidatePorts: allow_inbound sta in una mappa da 256 voci.
+func ValidatePorts(ports []uint16) error {
+	if len(ports) > 256 {
+		return fmt.Errorf("allow_inbound: massimo 256 porte")
+	}
+	if slices.Contains(ports, 0) {
+		return fmt.Errorf("allow_inbound: la porta 0 non esiste")
+	}
+	return nil
+}
+
 func (c *Config) Validate() error {
 	if c.Mode != "audit" && c.Mode != "enforce" {
 		return fmt.Errorf("mode %q non valido (audit|enforce)", c.Mode)
@@ -568,6 +581,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("rescan_seconds deve essere >= 5")
 	}
 	if err := ValidateInterfaces(c.Interface); err != nil {
+		return err
+	}
+	if err := ValidatePorts(c.AllowInbound); err != nil {
 		return err
 	}
 	if c.Canary.Enabled {

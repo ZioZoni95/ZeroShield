@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,5 +117,37 @@ func TestPorts(t *testing.T) {
 	w.Ports([]netstat.Entry{e("tcp", "0.0.0.0", 40001, "/opt/app")})
 	if a := w.Ports([]netstat.Entry{e("tcp", "0.0.0.0", 40002, "/opt/app"), e("tcp", "0.0.0.0", 4444, "/tmp/nc")}); len(a) != 0 {
 		t.Fatalf("porta casuale o gia' segnalata: %+v", a)
+	}
+}
+
+func TestInboundAndDropped(t *testing.T) {
+	now := time.Unix(1000, 0)
+	w := newWatcher(t.TempDir(), func() time.Time { return now })
+	st := []xdp.InboundStat{{IP: "192.0.2.9", Port: 5100, Count: 2}, {IP: "192.0.2.9", Port: 22, Count: 1}, {IP: "2001:db8::1", Port: 80, Count: 1}}
+	al := w.Inbound(st)
+	if len(al) != 2 || al[0].Kind != KindInbound || al[0].Detail != "connessioni in ingresso bloccate sulle porte 22, 5100" || al[1].Detail != "connessione in ingresso bloccata sulla porta 80" {
+		t.Fatalf("primo blocco: %+v", al)
+	}
+	st[0].Count = 50
+	if al = w.Inbound(st); len(al) != 0 {
+		t.Fatalf("la stessa sorgente non va ripetuta subito: %+v", al)
+	}
+	now = now.Add(realert)
+	if al = w.Inbound(st); len(al) != 1 || al[0].Source != "192.0.2.9" {
+		t.Fatalf("dopo l'intervallo si riferisce solo chi ha riprovato: %+v", al)
+	}
+
+	if al = w.Dropped(nil); al != nil {
+		t.Fatalf("niente di nuovo: %+v", al)
+	}
+	if al = w.Dropped([]string{"192.0.2.1"}); len(al) != 1 || al[0].Source != "192.0.2.1" {
+		t.Fatalf("prima sorgente: %+v", al)
+	}
+	if al = w.Dropped([]string{"192.0.2.2", "192.0.2.3", "192.0.2.4"}); al != nil {
+		t.Fatalf("una riga al minuto: %+v", al)
+	}
+	now = now.Add(droppedEvery)
+	if al = w.Dropped(nil); len(al) != 1 || !strings.HasSuffix(al[0].Detail, "altre 2 sorgenti: 192.0.2.3, 192.0.2.4") {
+		t.Fatalf("le sorgenti in attesa vanno riferite: %+v", al)
 	}
 }

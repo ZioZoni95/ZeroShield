@@ -66,14 +66,16 @@ type ListenEntry struct {
 }
 
 // SourceStat: una sorgente droppata da XDP, per il radar delle UI.
-// Total = Poison+Subnet. LastSeen wall-clock del demone (ktime kernel non
+// Total = Poison+Subnet+Inbound. LastSeen wall-clock del demone (ktime kernel non
 // convertibile direttamente: il demone timestampa quando vede crescere i contatori).
 type SourceStat struct {
 	IP       string `json:"ip"`
 	Poison   uint32 `json:"poison"`
 	Subnet   uint32 `json:"subnet"`
+	Inbound  uint32 `json:"inbound,omitempty"` // connessioni TCP in ingresso bloccate (compreso in Total)
 	Total    uint32 `json:"total"`
 	LastSeen string `json:"last_seen"`
+	New      bool   `json:"new,omitempty"` // comparsa da poco: si manda anche se ha pochi pacchetti
 }
 
 // CanaryAlert: trip esca o massa rilevati dal watcher fanotify.
@@ -131,6 +133,10 @@ type Status struct {
 	BlockSubnets   []string      `json:"block_subnets"`
 	Vpn            VpnStatus     `json:"vpn"`
 	TopSources     []SourceStat  `json:"top_sources"`
+	SourcesTotal   int           `json:"sources_total"` // > len(TopSources) se troncato
+	DropsTotal     uint64        `json:"drops_total"`
+	BlockInbound   bool          `json:"block_inbound"` // attivo davvero (config + enforce)
+	AllowInbound   []uint16      `json:"allow_inbound"`
 	Listening      []ListenEntry `json:"listening"`
 	ListeningTotal int           `json:"listening_total"` // > len(Listening) se troncato
 	Rules          []RuleSummary `json:"rules"`
@@ -168,7 +174,7 @@ type WireEvent struct {
 	Dest  string `json:"dest,omitempty"`
 	Scope string `json:"scope,omitempty"`
 	// Detail: solo per Action "net" (segnale dalla rete, internal/netwatch): cosa e' successo, in una frase.
-	// Rule dice il tipo (port-scan | gateway-mac | new-port), Dest l'indirizzo coinvolto.
+	// Rule dice il tipo (port-scan | gateway-mac | new-port | inbound-blocked | source-dropped), Dest l'indirizzo coinvolto.
 	Detail string `json:"detail,omitempty"`
 	// Replay: evento riletto dallo storico alla connessione (non e' successo adesso). Le UI lo
 	// mostrano ma non lo notificano; la GUI lo scarta se l'ha gia' visto (riconnessione).

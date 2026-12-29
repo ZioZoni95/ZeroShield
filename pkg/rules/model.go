@@ -121,6 +121,9 @@ type HelperView struct {
 type FeaturesView struct {
 	BlockPoisoning       bool     `json:"block_poisoning"`        // valore effettivo letto dal config
 	ManualBlockPoisoning bool     `json:"manual_block_poisoning"` // scritto a mano: il pulsante e' spento
+	BlockInbound         bool     `json:"block_inbound"`          // voluto dal config (il demone lo applica solo in enforce)
+	AllowInbound         []uint16 `json:"allow_inbound"`
+	ManualInbound        bool     `json:"manual_inbound"`
 	CanaryEnabled        bool     `json:"canary_enabled"`
 	CanaryDirs           []string `json:"canary_dirs"`
 	ManualCanary         bool     `json:"manual_canary"`
@@ -179,6 +182,7 @@ func BuildModel(cfgText, home string) Model {
 	}
 	m.Features = FeaturesView{
 		BlockPoisoning: eff.BlockPoisoning, ManualBlockPoisoning: ManualKey(cfgText, "block_poisoning"),
+		BlockInbound: eff.BlockInbound, AllowInbound: eff.AllowInbound, ManualInbound: ManualInbound(cfgText),
 		CanaryEnabled: eff.Canary.Enabled, CanaryDirs: eff.Canary.Dirs, ManualCanary: ManualKey(cfgText, "canary"),
 	}
 	for _, d := range canaryCandidates {

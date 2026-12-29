@@ -1,11 +1,11 @@
 // ZeroShield GUI — client IPC: primo paint via GetStatus, poi push live.
 // Solo lettura: nessun'azione privilegiata da qui (cambio mode via config+restart).
-import {GetStatus, SocketPath, Version, ServiceState, ServiceInstall, ServiceInstallAs, ServiceStart, ServiceStop, BootEnabled, SetBootEnabled, ConfigMode, SetConfigMode, ConfigText, Preflight, RulesModel, CheckProgram, ApplyRules, MakeTrusted, PreviewPaths, PickPath, ApplyInterfaces, ApplyFeatures, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff, ExportProfile, ChooseProfile, PreviewProfile, ApplyProfile, FrontendReady} from '../wailsjs/go/main/App.js';
+import {GetStatus, SocketPath, Version, ServiceState, ServiceInstall, ServiceInstallAs, ServiceStart, ServiceStop, BootEnabled, SetBootEnabled, ConfigMode, SetConfigMode, ConfigText, Preflight, RulesModel, CheckProgram, ApplyRules, MakeTrusted, PreviewPaths, PickPath, ApplyInterfaces, ApplyInbound, ApplyFeatures, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff, ExportProfile, ChooseProfile, PreviewProfile, ApplyProfile, FrontendReady} from '../wailsjs/go/main/App.js';
 import {createRulesView} from './rules.js';
 import {createFeaturesView} from './features.js';
 import {createProfileView} from './profile.js';
 import {statusHtml} from './statuspage.js';
-import {friendlyRule, isIntrusion, recentIntrusions, NET_ADVICE} from './names.js';
+import {friendlyRule, isIntrusion, isInboundBlock, recentIntrusions, NET_ADVICE} from './names.js';
 import {createIfaceView} from './ifaces.js';
 import {WHATS_NEW, baseVersion, pickWhatsNew} from './whatsnew.js';
 import {EventsOn} from '../wailsjs/runtime/runtime.js';
@@ -343,6 +343,7 @@ async function renderConfig() {
     <div class="panel">
       ${kv('Interfacce con XDP', xdp, 'Le altre interfacce attive non sono filtrate. <button class="linklike" data-go="net">Scegli le interfacce in Rete →</button>')}
       ${kv('Drop poisoning', status.block_poisoning ? '<span class="dot-ok">●</span> attivo' : '<span class="dot-off">●</span> spento', 'Scarta LLMNR, mDNS e NetBIOS in ingresso (porte 5355, 5353, 137, 138). <button class="linklike" data-go="features">Accendi o spegni in Funzioni →</button>')}
+      ${kv('Connessioni in ingresso', status.block_inbound ? `<span class="dot-ok">●</span> bloccate${(status.allow_inbound || []).length ? `, tranne le porte ${esc(status.allow_inbound.join(', '))}` : ''}` : '<span class="dot-off">●</span> non bloccate', 'Solo TCP, sulle interfacce coperte. Si accende in Funzioni.')}
       ${kv('Subnet bloccate', subs.length ? subs.map(c => `<span class="mono">${esc(c)}</span>`).join(', ') : 'nessuna', 'Scarta tutto il traffico da quelle reti, anche le risposte: mai gateway o DNS.')}
       ${kv('VPN', (status.vpn && status.vpn.enabled) ? 'monitorata' : 'non monitorata', `Il demone osserva tunnel e kill-switch, non li applica. <button class="linklike" data-go="net">Stato in Rete →</button>`)}
       ${kv('Anti-ransomware (canary)', (status.canary && status.canary.active) ? '<span class="dot-ok">●</span> attivo' : 'spento', '<button class="linklike" data-go="features">Accendi o spegni in Funzioni →</button>')}
@@ -570,7 +571,7 @@ function renderStatus() {
 function filterEvents() {
     const q = evSearch.toLowerCase();
     return events.filter(e => {
-        if (evType === 'blocked' && !(e.action === 'blocked' || e.action === 'killed')) return false;
+        if (evType === 'blocked' && !(e.action === 'blocked' || e.action === 'killed' || isInboundBlock(e))) return false;
         if (evType === 'audit' && (e.action === 'blocked' || e.action === 'egress' || e.action === 'net' || e.canary)) return false;
         if (evType === 'net' && e.action !== 'net') return false;
         if (evType === 'egress' && e.action !== 'egress') return false;
@@ -581,7 +582,7 @@ function filterEvents() {
     });
 }
 
-const evSev = e => (e.action === 'blocked' || e.action === 'killed' || isIntrusion(e)) ? 0 : ((e.canary || (e.action === 'egress' && e.scope === 'internet')) ? 1 : 2);
+const evSev = e => (e.action === 'blocked' || e.action === 'killed' || isIntrusion(e) || isInboundBlock(e)) ? 0 : ((e.canary || (e.action === 'egress' && e.scope === 'internet')) ? 1 : 2);
 
 // Etichetta e classe riga di un evento (condivise da tabella piatta e raggruppata).
 function evTag(e) {
@@ -590,6 +591,8 @@ function evTag(e) {
             ? [`<span class="tag tag-block">${ICO_BIRD} Fermato</span>`, 'row-block']
             : [`<span class="tag tag-canary">${ICO_BIRD} Canary</span>`, 'row-canary'];
     }
+    if (isInboundBlock(e)) return [`<span class="tag tag-block">${ICO_BLOCK} Bloccato</span>`, 'row-block'];
+    if (e.action === 'net' && e.rule === 'source-dropped') return ['<span class="tag tag-egress">Scartato</span>', ''];
     if (e.action === 'net') {
         return isIntrusion(e)
             ? [`<span class="tag tag-canary">${ICO_WARN} Rete</span>`, 'row-canary']
@@ -736,7 +739,7 @@ function wireEventLinks() {
 // La pagina Funzioni (un pulsante per funzione) vive in features.js.
 const featuresView = createFeaturesView({
     content, esc,
-    api: {RulesModel, ApplyFeatures, BootEnabled, SetBootEnabled, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff},
+    api: {RulesModel, ApplyFeatures, ApplyInbound, BootEnabled, SetBootEnabled, TrayEnabled, SetTrayEnabled, HardenPreview, HardenApply, KillSwitchOn, KillSwitchOff},
     getStatus: () => status, confirmDialog, toast,
     goto: v => go(v),
     switchMode: next => switchMode(next),
@@ -878,6 +881,7 @@ function classify(s, domNet) {
     const ip = s.ip || s.IP || '';
     const total = s.total || s.Total || 0;
     if (knownSet().has(ip)) return {cls: 'known', why: 'segnata da te come host noto'};
+    if (s.inbound > 0) return {cls: 'blocked', why: `${s.inbound} ${s.inbound === 1 ? 'tentativo' : 'tentativi'} di connessione a questo PC`};
     if ((s.subnet || s.Subnet || 0) > 0) return {cls: 'blocked', why: 'rete bloccata da una tua regola (block_subnets)'};
     const why = [];
     const rate = srcRate(ip);
@@ -904,7 +908,7 @@ function radarLegend() {
     <ul class="keys">
       <li>${dot('noise')}<b>Rumore probabile</b>: pochi pacchetti, stessa rete delle altre sorgenti.</li>
       <li>${dot('attention')}<b>Da verificare</b>: almeno ${RADAR_BURST_PER_MIN} drop/min costanti, oppure ${RADAR_HIGH_TOTAL} drop in totale, oppure una rete diversa da quella delle altre.</li>
-      <li>${dot('blocked')}<b>Bloccata</b>: rete che hai messo tu in <span class="mono">block_subnets</span>.</li>
+      <li>${dot('blocked')}<b>Bloccata</b>: ha provato a collegarsi a questo PC, oppure è una rete che hai messo tu in <span class="mono">block_subnets</span>.</li>
       <li>${dot('known')}<b>Nota</b>: host che hai segnato come riconosciuto.</li>
     </ul>
     <h5>Rumore o attacco?</h5>
@@ -920,7 +924,7 @@ function renderRadar() {
     const ipOf = s => s.ip || s.IP || '';
     const nets = new Set(src.map(s => net24(ipOf(s))));
     const summary = src.length
-        ? `${src.length} sorgenti in ${nets.size} ${nets.size === 1 ? 'rete (' + [...nets][0] + ')' : 'reti'} · droppate da XDP (dati kernel)`
+        ? `${status.sources_total > src.length ? `${src.length} sorgenti su ${status.sources_total} (le più attive, le nuove e le bloccate)` : `${src.length} sorgenti`} in ${nets.size} ${nets.size === 1 ? 'rete (' + [...nets][0] + ')' : 'reti'} · droppate da XDP (dati kernel)`
         : '';
     if (!src.length) {
         content.innerHTML = `${h2(ICO_RADAR, 'Radar rete')}<p class="sub"></p>
@@ -936,7 +940,7 @@ function renderRadar() {
     const att = n('attention');
     const parts = [];
     if (n('noise')) parts.push(`${n('noise')} di rumore probabile`);
-    if (n('blocked')) parts.push(`${n('blocked')} bloccate dalle tue subnet`);
+    if (n('blocked')) parts.push(`${n('blocked')} ${n('blocked') === 1 ? 'bloccata' : 'bloccate'}`);
     if (n('known')) parts.push(`${n('known')} note`);
     const title = att ? `${att} ${att === 1 ? 'sorgente da verificare' : 'sorgenti da verificare'}` : 'Nessuna sorgente da verificare';
     content.innerHTML = `${h2(ICO_RADAR, 'Radar rete')}
@@ -975,7 +979,7 @@ function renderRadar() {
         const w = Math.max(6, Math.round(p.t / max * 100));
         const known = p.cls === 'known';
         return `<tr data-ip="${esc(p.ip)}" data-class="${p.cls}"><td class="mono">${esc(p.ip)}</td>
-        <td><span class="cls cls-${p.cls}">${RADAR_CLS[p.cls].label}</span><span class="why">${esc(p.why)}</span></td>
+        <td><span class="cls cls-${p.cls}">${RADAR_CLS[p.cls].label}</span>${p.s.new ? ' <span class="cls cls-new">nuova</span>' : ''}<span class="why">${esc(p.why)}</span></td>
         <td><b>${p.t}</b> <span class="bar"><i class="${p.cls}" style="width:${w}%"></i></span></td>
         <td>${rateText(p.ip)}</td><td class="mono">${esc(fmtTime(p.s.last_seen || p.s.LastSeen))}</td>
         <td>${p.cls === 'blocked' ? '' : `<button class="linklike" data-known="${esc(p.ip)}">${known ? 'togli nota' : 'segna come noto'}</button>`}</td></tr>`;
@@ -1261,7 +1265,8 @@ function renderListening() {
     const table = gs => `<table class="compact"><tr><th>Porta</th><th>Programma</th><th>Indirizzi</th></tr>${gs.map(g => {
         const who = g.exe ? `<b>${esc(String(g.exe).split('/').pop())}</b> <span class="rl-d mono">pid=${esc(g.pid)}</span><div class="ev-path mono">${esc(g.exe)}</div>` : '<i>sconosciuto: processo di altri o già uscito</i>';
         const more = g.addrs.length > 2 ? ` <span class="rl-d" title="${esc(g.addrs.slice(2).join('\n'))}">e altri ${g.addrs.length - 2}</span>` : '';
-        return `<tr><td class="mono"><b>${esc(g.port)}</b></td><td>${who}</td><td class="mono">${g.addrs.slice(0, 2).map(esc).join('<br>')}${more}</td></tr>`;
+        const shut = g.net && !g.udp && status.block_inbound && !(status.allow_inbound || []).includes(g.port) ? ' <span class="cls cls-known">chiusa dal filtro</span>' : '';
+        return `<tr><td class="mono"><b>${esc(g.port)}</b>${shut}</td><td>${who}</td><td class="mono">${g.addrs.slice(0, 2).map(esc).join('<br>')}${more}</td></tr>`;
     }).join('')}</table>`;
     const gs = groupListening(ls);
     const tcp = gs.filter(g => g.net && !g.udp), udp = gs.filter(g => g.net && g.udp), local = gs.filter(g => !g.net);
@@ -1269,7 +1274,7 @@ function renderListening() {
     const total = status.listening_total || ls.length;
     const cut = total > ls.length ? `<p class="sub">… lette ${ls.length} porte di ${total}</p>` : '';
     return `${sec('Porte aperte')}
-    <p class="sub">${tcp.length ? `<b>${tcp.length}</b> ${tcp.length === 1 ? 'servizio raggiungibile' : 'servizi raggiungibili'} dalla rete, se il firewall lo permette. Se non riconosci una riga, investigala.` : 'Nessun servizio TCP raggiungibile dalla rete.'}</p>
+    <p class="sub">${tcp.length ? `<b>${tcp.length}</b> ${tcp.length === 1 ? 'servizio raggiungibile' : 'servizi raggiungibili'} dalla rete, ${status.block_inbound ? 'ma il filtro ferma chi prova a collegarsi alle porte segnate' : 'se il firewall lo permette'}. Se non riconosci una riga, investigala.` : 'Nessun servizio TCP raggiungibile dalla rete.'}</p>
     ${tcp.length ? table(tcp) : ''}
     ${fold('Porte UDP', 'Scoperta di rete, chiamate e browser ne aprono molte: di solito è normale.', udp)}
     ${fold('Solo da questo computer', 'Non raggiungibili dalla rete.', local)}${cut}`;

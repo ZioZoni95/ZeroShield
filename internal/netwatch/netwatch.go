@@ -9,9 +9,11 @@ package netwatch
 import (
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +27,8 @@ const (
 	KindScan    = "port-scan"
 	KindGateway = "gateway-mac"
 	KindPort    = "new-port"
+	KindInbound = "inbound-blocked" // connessione dalla rete scartata da block_inbound
+	KindDropped = "source-dropped"  // prima volta che XDP scarta il traffico di una sorgente
 )
 
 const (
@@ -33,6 +37,7 @@ const (
 	maxScanAlerts = 20               // per intervallo realert: con sorgenti falsificate lo storico degli eventi si riempirebbe
 	learn         = 5 * time.Minute  // dopo l'avvio le porte aperte sono quelle abituali: si imparano senza avvisare
 	ephemeral     = 32768
+	droppedEvery  = time.Minute // sorgenti nuove: una riga al minuto che le riassume, o su una LAN affollata riempirebbero Eventi
 )
 
 // Alert: un segnale. Source e' l'indirizzo coinvolto (vuoto per una porta aperta da un programma locale).
@@ -44,6 +49,11 @@ type Alert struct {
 type scanSeen struct {
 	window uint64
 	at     time.Time
+}
+
+type inboundSeen struct {
+	count uint64
+	at    time.Time
 }
 
 type gateway struct {
@@ -59,12 +69,16 @@ type Watcher struct {
 	scans map[string]scanSeen
 	gws   map[string]gateway
 	ports map[string]bool
+
+	inbound   map[string]inboundSeen
+	dropped   []string // sorgenti nuove non ancora riferite
+	droppedAt time.Time
 }
 
 func New() *Watcher { return newWatcher("/", time.Now) }
 
 func newWatcher(root string, now func() time.Time) *Watcher {
-	return &Watcher{root: root, now: now, start: now(), scans: map[string]scanSeen{}, gws: map[string]gateway{}, ports: map[string]bool{}}
+	return &Watcher{root: root, now: now, start: now(), scans: map[string]scanSeen{}, gws: map[string]gateway{}, ports: map[string]bool{}, inbound: map[string]inboundSeen{}}
 }
 
 // Scans: sorgenti che hanno toccato molte porte diverse in un minuto.
@@ -94,6 +108,67 @@ func (w *Watcher) Scans(stats []xdp.ScanStat) []Alert {
 		out = append(out, Alert{Kind: KindScan, Source: s.IP, Detail: fmt.Sprintf("ha provato almeno %d porte diverse di questo PC in un minuto", s.Ports)})
 	}
 	return out
+}
+
+// Inbound: connessioni bloccate da block_inbound, una riga per sorgente al massimo ogni realert.
+func (w *Watcher) Inbound(stats []xdp.InboundStat) []Alert {
+	now := w.now()
+	total, ports := map[string]uint64{}, map[string][]int{}
+	for _, s := range stats {
+		total[s.IP] += s.Count
+		ports[s.IP] = append(ports[s.IP], int(s.Port))
+	}
+	recent := 0
+	for ip, s := range w.inbound {
+		if total[ip] == 0 {
+			delete(w.inbound, ip)
+		} else if now.Sub(s.at) < realert {
+			recent++
+		}
+	}
+	var out []Alert
+	for _, ip := range slices.Sorted(maps.Keys(total)) {
+		prev, seen := w.inbound[ip]
+		if recent >= maxScanAlerts || (seen && (prev.count == total[ip] || now.Sub(prev.at) < realert)) {
+			continue
+		}
+		w.inbound[ip] = inboundSeen{total[ip], now}
+		recent++
+		p := ports[ip]
+		slices.Sort(p)
+		detail := fmt.Sprintf("connessione in ingresso bloccata sulla porta %d", p[0])
+		if len(p) > 1 {
+			detail = "connessioni in ingresso bloccate sulle porte " + list(p, 5)
+		}
+		out = append(out, Alert{Kind: KindInbound, Source: ip, Detail: detail})
+	}
+	return out
+}
+
+// Dropped: sorgenti di cui XDP ha appena scartato traffico per la prima volta.
+func (w *Watcher) Dropped(fresh []string) []Alert {
+	w.dropped = append(w.dropped, fresh...)
+	if len(w.dropped) == 0 || (!w.droppedAt.IsZero() && w.now().Sub(w.droppedAt) < droppedEvery) {
+		return nil
+	}
+	d := "traffico scartato (LLMNR, mDNS, NetBIOS o rete bloccata)"
+	if n := len(w.dropped) - 1; n == 1 {
+		d += ", e da un'altra sorgente: " + w.dropped[1]
+	} else if n > 1 {
+		d += fmt.Sprintf(", e da altre %d sorgenti: %s", n, list(w.dropped[1:], 5))
+	}
+	al := Alert{Kind: KindDropped, Source: w.dropped[0], Detail: d}
+	w.dropped, w.droppedAt = nil, w.now()
+	return []Alert{al}
+}
+
+// list scrive i primi n elementi, e dice se ce ne sono altri.
+func list[T any](v []T, n int) string {
+	more := ""
+	if len(v) > n {
+		v, more = v[:n], "…"
+	}
+	return strings.Join(strings.Fields(strings.Trim(fmt.Sprint(v), "[]")), ", ") + more
 }
 
 // Gateway: l'indirizzo hardware del gateway e' cambiato senza che il collegamento sia caduto. Cambiando rete (cavo

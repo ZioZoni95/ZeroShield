@@ -264,6 +264,7 @@ func (a *App) ApplyRules(c rules.Choice) error {
 	if have, perr := rules.Parse(cur); perr == nil {
 		c.Interface = have.Interface
 		c.BlockPoisoning, c.Canary = have.BlockPoisoning, have.Canary
+		c.BlockInbound, c.AllowInbound = have.BlockInbound, have.AllowInbound
 	}
 	next, err := rules.Apply(cur, c)
 	if err != nil {
@@ -389,6 +390,27 @@ func (a *App) ApplyFeatures(blockPoisoning bool, canary bool, canaryDirs []strin
 	} else {
 		have.Canary = nil
 	}
+	next, err := rules.Apply(cur, have)
+	if err != nil {
+		return err
+	}
+	if err := rules.Validate(next); err != nil {
+		return fmt.Errorf("il demone rifiuterebbe questa configurazione: %w", err)
+	}
+	return svc.ApplyConfig(next)
+}
+
+// ApplyInbound accende o spegne il blocco delle connessioni TCP in ingresso e salva le porte lasciate aperte.
+func (a *App) ApplyInbound(block bool, ports []uint16) error {
+	cur := svc.ReadConfig()
+	if _, err := os.Stat(svc.ConfigPath); err != nil {
+		return fmt.Errorf("config di sistema assente: installa prima il servizio")
+	}
+	have, err := rules.Parse(cur)
+	if err != nil {
+		return err
+	}
+	have.BlockInbound, have.AllowInbound = block, ports
 	next, err := rules.Apply(cur, have)
 	if err != nil {
 		return err

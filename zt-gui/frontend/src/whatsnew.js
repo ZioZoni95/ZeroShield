@@ -5,6 +5,15 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.44': {
+        title: 'Novità della versione 0.0.44',
+        items: [
+            ['Blocco delle connessioni in ingresso', 'Da Funzioni puoi impedire a chiunque sulla rete di collegarsi a questo PC, container Docker compresi. Scegli tu le porte da lasciare aperte.'],
+            ['I blocchi di rete si vedono in Eventi', 'Una riga dice chi ha provato a collegarsi e su quale porta, e quali nuove sorgenti sono state scartate.'],
+            ['Radar: compaiono anche le sorgenti nuove', 'Prima mostrava solo le 12 con più pacchetti: chi era appena arrivato restava invisibile.'],
+        ],
+        note: 'Il blocco in ingresso è spento finché non lo accendi e agisce solo in Blocca.',
+    },
     '0.0.43': {
         title: 'Novità della versione 0.0.43',
         items: [

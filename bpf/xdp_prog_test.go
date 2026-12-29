@@ -28,6 +28,8 @@ type xdpObjs struct {
 	Settings   *ebpf.Map     `ebpf:"settings"`
 	XdpV6Drops *ebpf.Map     `ebpf:"xdp_v6_drops"`
 	XdpScan    *ebpf.Map     `ebpf:"xdp_scan"`
+	AllowIn    *ebpf.Map     `ebpf:"allow_inbound"`
+	XdpInbound *ebpf.Map     `ebpf:"xdp_inbound"`
 }
 
 // loadXDP carica il vero programma xdp_shield e salta il test se il kernel o i
@@ -55,6 +57,8 @@ func loadXDP(t *testing.T) *xdpObjs {
 		objs.Settings.Close()
 		objs.XdpV6Drops.Close()
 		objs.XdpScan.Close()
+		objs.AllowIn.Close()
+		objs.XdpInbound.Close()
 	})
 	if err := objs.Settings.Put(uint32(1), uint32(1)); err != nil { // SETTING_POISON
 		t.Fatal(err)
@@ -281,6 +285,85 @@ func TestXDPCountsV6Drops(t *testing.T) {
 	}
 	if n != 3 {
 		t.Errorf("contatore v6 = %d, atteso 3", n)
+	}
+}
+
+func tcpSeg(dport uint16, flags byte) []byte {
+	b := make([]byte, 20)
+	copy(b, append(u16(40000), u16(dport)...))
+	b[12], b[13] = 0x50, flags
+	return b
+}
+
+// block_inbound: chi bussa da fuori non entra, le connessioni aperte da questo PC continuano, e gli header spezzati o le
+// catene IPv6 troppo lunghe non sono una scappatoia.
+func TestXDPBlockInbound(t *testing.T) {
+	objs := loadXDP(t)
+	const syn, synAck, ack, rst, fin = 0x02, 0x12, 0x10, 0x04, 0x01
+	v4 := func(l4 []byte) []byte { return vlanFrame(nil, 0x0800, ip4(6, l4)) }
+	v6 := func(l4 []byte) []byte { return vlanFrame(nil, 0x86DD, ip6(6, l4)) }
+	hbh := func(next byte, rest []byte) []byte { return append([]byte{next, 0, 0, 0, 0, 0, 0, 0}, rest...) }
+	long := tcpSeg(5100, syn)
+	for i := 0; i < 7; i++ {
+		next := byte(60)
+		if i == 0 {
+			next = 6
+		}
+		long = hbh(next, long)
+	}
+	cases := []struct {
+		name string
+		pkt  []byte
+		want uint32 // con il blocco acceso; spento passa tutto
+	}{
+		{"v4 SYN", v4(tcpSeg(5100, syn)), xdpDrop},
+		{"v4 SYN con tag VLAN", vlanFrame([]uint16{0x8100}, 0x0800, ip4(6, tcpSeg(5100, syn))), xdpDrop},
+		{"v4 FIN (scansione nascosta)", v4(tcpSeg(5100, fin)), xdpDrop},
+		{"v4 porta lasciata aperta", v4(tcpSeg(22, syn)), xdpPass},
+		{"v4 risposta SYN+ACK", v4(tcpSeg(5100, synAck)), xdpPass},
+		{"v4 dati (ACK)", v4(tcpSeg(5100, ack)), xdpPass},
+		{"v4 RST", v4(tcpSeg(5100, rst)), xdpPass},
+		{"v4 primo frammento con header spezzato", vlanFrame(nil, 0x0800, ip4frag(0x2000, 6, tcpSeg(5100, syn)[:8])), xdpDrop},
+		{"v4 DNS (UDP)", vlanFrame(nil, 0x0800, ip4(17, udp(53, 40000))), xdpPass},
+		{"v4 ping", vlanFrame(nil, 0x0800, ip4(1, make([]byte, 16))), xdpPass},
+		{"v6 SYN", v6(tcpSeg(5100, syn)), xdpDrop},
+		{"v6 SYN dietro hop-by-hop", vlanFrame(nil, 0x86DD, ip6(0, hbh(6, tcpSeg(5100, syn)))), xdpDrop},
+		{"v6 SYN dietro 7 header", vlanFrame(nil, 0x86DD, ip6(60, long)), xdpDrop},
+		{"v6 porta lasciata aperta", v6(tcpSeg(22, syn)), xdpPass},
+		{"v6 risposta SYN+ACK", v6(tcpSeg(5100, synAck)), xdpPass},
+		{"v6 neighbor discovery (ICMPv6)", vlanFrame(nil, 0x86DD, ip6(58, make([]byte, 24))), xdpPass},
+	}
+	if err := objs.AllowIn.Put(uint32(22), uint32(1)); err != nil {
+		t.Fatal(err)
+	}
+	for _, on := range []uint32{0, 1} {
+		// Il blocco non deve dipendere dal filtro anti-poisoning.
+		for _, poison := range []uint32{0, 1} {
+			if err := objs.Settings.Put(uint32(1), poison); err != nil {
+				t.Fatal(err)
+			}
+			if err := objs.Settings.Put(uint32(2), on); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range cases {
+				want := c.want
+				if on == 0 {
+					want = xdpPass
+				}
+				if got := run(t, objs.XdpShield, c.pkt); got != want {
+					t.Errorf("%s (blocco=%d poison=%d): XDP=%d, atteso %d", c.name, on, poison, got, want)
+				}
+			}
+		}
+	}
+	// Chiave IPv4 = ::ffff:10.1.2.3, porta: 3 casi bloccati contati x 2 giri.
+	key := struct {
+		Addr      [16]byte
+		Port, Pad uint16
+	}{Addr: [16]byte{10: 0xff, 11: 0xff, 12: 10, 13: 1, 14: 2, 15: 3}, Port: 5100}
+	var v struct{ Count, LastNs uint64 }
+	if err := objs.XdpInbound.Lookup(key, &v); err != nil || v.Count != 6 {
+		t.Errorf("contatore dei bloccati = %d (%v), atteso 6", v.Count, err)
 	}
 }
 

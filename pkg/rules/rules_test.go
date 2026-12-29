@@ -451,3 +451,28 @@ func TestAllowDirsRoundTripAndManual(t *testing.T) {
 		t.Errorf("replace ha perso allow_dirs: %+v", m)
 	}
 }
+
+func TestInboundRoundTripAndManual(t *testing.T) {
+	text, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []uint16{8080, 22, 22}})
+	if err != nil || !strings.Contains(text, "block_inbound: true") || !strings.Contains(text, "allow_inbound: [22, 8080]") {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	if err := Validate(text); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Parse(text)
+	if err != nil || !c.BlockInbound || len(c.AllowInbound) != 2 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, replace := range []bool{true, false} {
+		if m := mergeChoice(c, Choice{}, replace); !m.BlockInbound || len(m.AllowInbound) != 2 {
+			t.Errorf("un profilo importato (replace=%v) non deve togliere il blocco: %+v", replace, m)
+		}
+	}
+	if _, err := Apply("profile: home\nuser: u\nallow_inbound: [22]\n", Choice{BlockInbound: true}); err != ErrManualFeature {
+		t.Errorf("chiave scritta a mano: %v", err)
+	}
+	if _, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []uint16{0}}); err == nil {
+		t.Error("porta 0 accettata")
+	}
+}

@@ -722,3 +722,6 @@ table.compact td { vertical-align: top; }
 /* Il numero della scorciatoia non deve accorciare il nome della voce: compare solo passando con il mouse. */
 #sidebar button kbd { position: absolute; right: 8px; }
 #sidebar button { position: relative; }
+
+#fn-ports { width: 190px; }
+.cls-new { background: var(--fill); color: var(--accent); }

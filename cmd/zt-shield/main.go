@@ -32,7 +32,6 @@ import (
 	"os"
 	"os/signal"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -61,6 +60,7 @@ import (
 // Indici nella mappa `settings` di zerotrust.c. Devono corrispondere alle #define li'.
 const (
 	settingEnforce = 0 // 0 = audit (logga), 1 = enforce (nega con -EACCES)
+	settingInbound = 2 // 1 = drop XDP delle nuove connessioni TCP in ingresso
 	settingPoison  = 1 // 1 = drop XDP di LLMNR/mDNS/NBT-NS
 )
 
@@ -176,6 +176,12 @@ Opzioni:
 	// Le impostazioni sono lette dal kernel a ogni invocazione del programma.
 	must(objs.Settings.Put(uint32(settingEnforce), b2u(cfg.Enforce())))
 	must(objs.Settings.Put(uint32(settingPoison), b2u(cfg.BlockPoisoning)))
+	// In audit non si blocca niente: chi ci torna per capire un guasto non deve trovare la rete ancora filtrata.
+	blockInbound := cfg.BlockInbound && cfg.Enforce()
+	for _, port := range cfg.AllowInbound {
+		must(objs.AllowInbound.Put(uint32(port), uint32(1)))
+	}
+	must(objs.Settings.Put(uint32(settingInbound), b2u(blockInbound)))
 	// Modalita' per regola: 0 eredita la globale, 1 audit, 2 enforce (stesso id regola del kernel: indice + 1).
 	mixed := false
 	for i, r := range cfg.AllRules() {
@@ -246,71 +252,16 @@ Opzioni:
 	// in poi p/a/topSrc/tracker sono toccati solo da lei, niente data race.
 	ticker := time.NewTicker(time.Duration(cfg.RescanSeconds) * time.Second)
 	defer ticker.Stop()
-	// Radar eBPF: tracker userspace sopra le LRU del kernel (IPv4 e IPv6). La mappa conta per IP, qui si aggiunge
-	// wall-clock (lastSeen quando i contatori crescono) e top-12. La chiave e' il testo dell'indirizzo.
-	type seen struct {
-		poison, subnet uint32
-		last           time.Time
-	}
-	tracker := map[string]*seen{}
+	// Radar: i contatori del kernel diventano la classifica delle UI (radar.go).
+	rad := newRadar(time.Now)
 	var topSrc []ipc.SourceStat
 	var lastV6Drops uint64
 	var radarSig string
 	// refreshRadar rilegge i contatori e restituisce true se la classifica e' cambiata (le UI vanno aggiornate).
 	// logV6 controlla il riepilogo IPv6 nel journal: una riga per rescan, non ogni pochi secondi.
 	refreshRadar := func(logV6 bool) bool {
-		stats := xdp.ReadStats(objs.XdpStats)
-		stats6 := xdp.ReadStats6(objs.XdpStats6)
-		// FIX: il tracker cresceva senza limite (IP sorgente spoofati su mDNS = memoria illimitata). Ora segue le
-		// LRU del kernel: un IP sfrattato dal kernel esce anche da qui.
-		live := make(map[string]bool, len(stats)+len(stats6))
-		type row struct {
-			ip             string
-			poison, subnet uint32
-		}
-		rows := make([]row, 0, len(stats)+len(stats6))
-		for _, st := range stats {
-			rows = append(rows, row{xdp.IPString(st.IP), st.Poison, st.Subnet})
-		}
-		for _, st := range stats6 {
-			rows = append(rows, row{xdp.IPString6(st.IP), st.Poison, 0})
-		}
-		for _, r := range rows {
-			live[r.ip] = true
-		}
-		for ip := range tracker {
-			if !live[ip] {
-				delete(tracker, ip)
-			}
-		}
-		for _, r := range rows {
-			tot := r.poison + r.subnet
-			e, ok := tracker[r.ip]
-			if !ok {
-				e = &seen{}
-				tracker[r.ip] = e
-			}
-			if tot > e.poison+e.subnet {
-				e.last = time.Now()
-			}
-			e.poison, e.subnet = r.poison, r.subnet
-		}
-		topSrc = topSrc[:0]
-		for ip, e := range tracker {
-			topSrc = append(topSrc, ipc.SourceStat{
-				IP: ip, Poison: e.poison, Subnet: e.subnet,
-				Total: e.poison + e.subnet, LastSeen: e.last.UTC().Format(time.RFC3339),
-			})
-		}
-		sort.Slice(topSrc, func(i, j int) bool {
-			if topSrc[i].Total != topSrc[j].Total {
-				return topSrc[i].Total > topSrc[j].Total
-			}
-			return topSrc[i].IP < topSrc[j].IP
-		})
-		if len(topSrc) > 12 {
-			topSrc = topSrc[:12]
-		}
+		rad.update(xdp.ReadStats(objs.XdpStats), xdp.ReadStats6(objs.XdpStats6), xdp.ReadInbound(objs.XdpInbound))
+		topSrc = rad.top()
 		if logV6 {
 			// Totale IPv6 aggregato: una riga per rescan se cresce (il dettaglio per indirizzo e' nel radar).
 			if n := xdp.ReadV6Drops(objs.XdpV6Drops); n > lastV6Drops {
@@ -347,6 +298,11 @@ Opzioni:
 		log.Printf("🔥 XDP attivo su %v (%s; poisoning drop: %v)", xm.Names(), mode, cfg.BlockPoisoning)
 	}
 	n := xdp.BlockSubnets(objs.InfectedSubnets, cfg.BlockSubnets)
+	if blockInbound {
+		log.Printf("🚪 Connessioni TCP in ingresso bloccate (porte lasciate aperte: %v)", cfg.AllowInbound)
+	} else if cfg.BlockInbound {
+		log.Printf("ℹ️ block_inbound chiesto ma non attivo: vale solo in enforce")
+	}
 	log.Printf("🚫 Subnet bloccate: %d/%d", n, len(cfg.BlockSubnets))
 	warnedUncovered := map[string]bool{}
 	warnUncovered := func() {
@@ -431,7 +387,8 @@ Opzioni:
 			HookLSM: true, XDP: xm.Names(),
 			Protected: p, Allowed: a,
 			BlockPoisoning: cfg.BlockPoisoning, BlockSubnets: cfg.BlockSubnets,
-			Vpn: curVpn, TopSources: topSrc,
+			Vpn: curVpn, TopSources: topSrc, SourcesTotal: len(rad.seen), DropsTotal: rad.total(),
+			BlockInbound: blockInbound, AllowInbound: cfg.AllowInbound,
 			Listening: listening, ListeningTotal: listeningTotal, Rules: rules,
 			Version:    version,
 			Interfaces: ifs, IfaceAuto: strings.TrimSpace(cfg.Interface) == "",
@@ -496,7 +453,10 @@ Opzioni:
 			case <-radarTick.C:
 				netAlerts(nw.Scans(xdp.ReadScans(objs.XdpScan)))
 				netAlerts(nw.Gateway())
-				if refreshRadar(false) {
+				netAlerts(nw.Inbound(xdp.ReadInbound(objs.XdpInbound)))
+				changed := refreshRadar(false)
+				netAlerts(nw.Dropped(rad.takeFresh()))
+				if changed {
 					publishStatus()
 				}
 			case <-ticker.C:

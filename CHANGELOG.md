@@ -2,6 +2,16 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.44] — 2026-12-29
+
+Blocco delle connessioni in ingresso, e blocchi di rete visibili. **Filtro provato su un kernel reale con pacchetti sintetici (`BPF_PROG_TEST_RUN`); non ancora con una connessione vera da un altro dispositivo.**
+
+- **`block_inbound`** (spento di default, da Funzioni): XDP scarta i TCP senza ACK né RST, cioè chi apre una connessione dalla rete, su IPv4 e IPv6. Agisce prima di Docker, quindi vale anche per le porte pubblicate dai container. Le connessioni aperte dal PC non cambiano e non serve tenerne lo stato. Solo in `enforce`. `allow_inbound: [22, …]` elenca le porte che restano aperte.
+- Header TCP spezzati in frammenti e catene IPv6 oltre il limite: con il blocco acceso si scartano, per non essere una scappatoia.
+- **Eventi**: «Bloccato» per ogni sorgente fermata in ingresso (al massimo una riga ogni 10 minuti ciascuna) e «Scartato» per le sorgenti nuove (una riga al minuto che le riassume). Senza notifica desktop.
+- **Radar, difetto corretto**: il demone mandava solo le 12 sorgenti con più pacchetti, quindi una sorgente appena arrivata non si vedeva. Ora si aggiungono le nuove e le bloccate, e si dice quante ne restano fuori. In Stato il totale degli scarti è quello vero.
+- Il blocco e le porte non entrano nel profilo condiviso.
+
 ## [0.0.43] — 2026-12-29
 
 Segnali di intrusione dalla rete. **Solo avvisi, nessun blocco automatico** (un IP sorgente si falsifica: un blocco automatico farebbe chiudere fuori il gateway). **Provato con test; non ancora visto con un attacco vero.**

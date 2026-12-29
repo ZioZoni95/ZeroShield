@@ -65,6 +65,7 @@ page.on('pageerror', e => errors.push(String(e)));
 
 await page.addInitScript((status) => {
   window.__handlers = {};
+  window.__inCalls = [];
   window.__status = status;
   window.go = { main: { App: {
     GetStatus: async () => window.__status,
@@ -78,6 +79,7 @@ await page.addInitScript((status) => {
     SetBootEnabled: async (on) => { window.__bootCalls.push(on); window.__boot = on; },
     TrayEnabled: async () => window.__tray,
     SetTrayEnabled: async (on) => { window.__trayCalls.push(on); window.__tray = on; },
+    ApplyInbound: async (on, ports) => { window.__inCalls.push([on, ports]); window.__rm.features.block_inbound = on; window.__rm.features.allow_inbound = ports; },
     ApplyFeatures: async (poison, canary, dirs) => { window.__featCalls.push([poison, canary, dirs]); },
     HardenPreview: async (p) => { window.__hardPrev.push(p); return 'diff finto per ' + p + '\n+ ufw default deny incoming'; },
     HardenApply: async (p) => { window.__hardApply.push(p); },
@@ -1072,6 +1074,31 @@ check('Rete: il segnale dice chi, cosa e cosa fare', sig.includes('1 segnale da 
 check('Rete: il testo del segnale non viene interpretato', await page.evaluate(() => !window.__pwned && !document.querySelector('#net-signals img')));
 await page.click('#net-events');
 check('Eventi: filtro «Rete» con tutti i segnali, anche vecchi', await page.locator('#ev-body tr').count() === 4 && (await page.textContent('#ev-body')).includes('porta 8000'));
+// Connessione bloccata e sorgente scartata: visibili in Eventi, senza far scattare l'allarme.
+const before = await page.evaluate(() => window.__emit && document.querySelectorAll('#ev-body tr').length);
+await page.evaluate(() => {
+  const ev = o => window.__emit('shield:event', Object.assign({ time: new Date().toISOString(), action: 'net', pid: 0, comm: '', inode: 0 }, o));
+  ev({ rule: 'inbound-blocked', dest: '192.0.2.77', detail: 'connessione in ingresso bloccata sulla porta 5100' });
+  ev({ rule: 'source-dropped', dest: '192.0.2.78', detail: 'traffico scartato' });
+});
+await page.waitForFunction(n => document.querySelectorAll('#ev-body tr').length === n + 2, before);
+await page.click('#ev-bar .chip[data-t="blocked"]');
+const blk = await page.textContent('#ev-body');
+check('Eventi: la connessione bloccata sta tra i Blocchi, la sorgente scartata no', blk.includes('192.0.2.77') && blk.includes('porta 5100') && !blk.includes('192.0.2.78'));
+await page.evaluate(() => window.__emit('shield:status', Object.assign({}, window.__status, { block_inbound: true, allow_inbound: [22], sources_total: 40, drops_total: 5000,
+  listening: [{ proto: 'tcp', addr: '0.0.0.0', port: 5100, pid: 5, exe: '/usr/bin/docker-proxy' }, { proto: 'tcp', addr: '0.0.0.0', port: 22, pid: 6, exe: '/usr/sbin/sshd' }], listening_total: 2,
+  top_sources: [{ ip: '192.0.2.1', poison: 300, total: 300, last_seen: '2026-10-05T10:02:30Z' }, { ip: '192.0.2.77', inbound: 2, total: 2, new: true, last_seen: '2026-10-05T10:02:30Z' }] })));
+await page.click('#sidebar button[data-view="radar"]');
+await page.waitForSelector('#radar-list tr[data-ip="192.0.2.77"]');
+const rad = await page.textContent('#radar-list tr[data-ip="192.0.2.77"]');
+check('Radar: la sorgente nuova e bloccata si riconosce', rad.includes('bloccata') && rad.includes('nuova') && rad.includes('2 tentativi'), rad.replace(/\s+/g, ' '));
+check('Radar: dice quante sorgenti non mostra', (await page.textContent('#content .sub')).includes('2 sorgenti su 40'));
+await page.click('#sidebar button[data-view="net"]');
+await page.waitForSelector('#net-signals');
+const shut = await page.evaluate(() => [...document.querySelectorAll('#content > table.compact tr')].slice(1).map(r => r.textContent.includes('chiusa dal filtro')));
+check('Rete: porta 5100 chiusa dal filtro, 22 (lasciata aperta) no', JSON.stringify(shut) === '[false,true]', JSON.stringify(shut));
+check('Rete: un blocco riuscito non e\' un\'intrusione da controllare', (await page.textContent('#net-signals')).includes('1 segnale da controllare'));
+await page.click('#sidebar button[data-view="events"]');
 await page.click('#ev-bar .chip[data-t="all"]');
 await page.click('#sidebar button[data-view="rules"]');
 await page.waitForSelector('#rl-seen');
@@ -1121,7 +1148,7 @@ for (const v of ['guide', 'config']) {
   await page.click('#sidebar button[data-view="features"]');
   await page.waitForSelector('#fn-root .fn-card');
   const titles = await page.evaluate(() => [...document.querySelectorAll('#fn-root .fn-head b')].map(b => b.textContent));
-  check('funzioni: otto schede (segreti, rete, canary, avvio, icona, hardening, VPN, FIDO2)', titles.length === 8 && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
+  check('funzioni: nove schede (segreti, rete, ingresso, canary, avvio, icona, hardening, VPN, FIDO2)', titles.length === 9 && titles.some(t => t.includes('in ingresso')) && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
   check('funzioni: il canary spento mostra le cartelle da scegliere', (await page.locator('#fn-root [data-dir]').count()) === 2);
   check('funzioni: l\'icona (accesa) risulta Attiva', (await page.textContent('#fn-tray')).includes('Attiva'));
 
@@ -1131,6 +1158,24 @@ for (const v of ['guide', 'config']) {
   await page.click('#dlg-ok');
   await page.waitForFunction(() => window.__featCalls.length === 1);
   check('funzioni: spegnere il filtro chiama ApplyFeatures(false, false, …)', await page.evaluate(() => window.__featCalls[0][0] === false && window.__featCalls[0][1] === false), JSON.stringify(await page.evaluate(() => window.__featCalls)));
+
+  // Connessioni in ingresso: porte controllate prima di chiamare il demone, bozza conservata mentre arrivano stati
+  await page.waitForSelector('#fn-inbound:not([disabled])');
+  await page.fill('#fn-ports', '22, 99999');
+  await page.click('#fn-inbound');
+  await page.waitForTimeout(80);
+  check('ingresso: una porta impossibile non arriva al demone', await page.evaluate(() => !document.querySelector('#dlg') && window.__inCalls.length === 0));
+  await page.fill('#fn-ports', '22, 8080');
+  await page.evaluate(() => window.__emit('shield:status', Object.assign({}, window.__status)));
+  await page.waitForTimeout(80);
+  check('ingresso: uno stato nuovo non cancella cio\' che si sta scrivendo', await page.evaluate(() => document.activeElement.id === 'fn-ports' && document.activeElement.value === '22, 8080'));
+  await page.click('#fn-inbound');
+  await page.waitForSelector('#dlg');
+  check('ingresso: la conferma elenca le porte aperte', (await page.textContent('#dlg')).includes('22, 8080'));
+  await page.click('#dlg-ok');
+  await page.waitForSelector('#fn-ports-save');
+  check('ingresso: chiama ApplyInbound(true, [22, 8080])', await page.evaluate(() => JSON.stringify(window.__inCalls) === '[[true,[22,8080]]]'));
+  check('ingresso: in audit la scheda dice che e\' in pausa', (await page.textContent('#fn-root')).includes('In pausa: sei in Solo osserva'));
 
   // Canary: acceso con le cartelle scelte
   await page.waitForSelector('#fn-canary:not([disabled])');
