@@ -69,10 +69,10 @@ contents:
     dst: /usr/share/icons/hicolor/512x512/apps/zeroshield.png
   - src: packaging/zt-shield.service
     dst: /usr/lib/systemd/system/zt-shield.service
-  # Config: mai sovrascritta agli aggiornamenti (regole scritte a mano).
+  # Non e' un conffile: a ogni ritocco dell'esempio dpkg chiederebbe a chi aggiorna se sostituire la propria
+  # configurazione (bloccandosi senza terminale). La crea postinstall.sh, solo se manca.
   - src: configs/shield.example.yaml
-    dst: /etc/zt-shield/shield.yaml
-    type: config|noreplace
+    dst: /usr/share/zeroshield/shield.example.yaml
     file_info: { mode: 0644 }
   - src: scripts/harden_system.sh
     dst: /usr/share/zeroshield/scripts/harden_system.sh
@@ -92,6 +92,12 @@ contents:
   - src: scripts/vpn_killswitch.sh
     dst: /usr/share/zeroshield/scripts/vpn_killswitch.sh
     file_info: { mode: 0755 }
+  - src: scripts/wg_devices.sh
+    dst: /usr/share/zeroshield/scripts/wg_devices.sh
+    file_info: { mode: 0755 }
+  - src: packaging/zeroshield-devices.service
+    dst: /usr/lib/systemd/system/zeroshield-devices.service
+    file_info: { mode: 0644 }
   - src: scripts/nm_vpn.sh
     dst: /usr/share/zeroshield/scripts/nm_vpn.sh
     file_info: { mode: 0755 }
@@ -114,6 +120,8 @@ contents:
     dst: /usr/share/doc/zeroshield/TESTING_LAB.md
   - src: docs/CANARY.md
     dst: /usr/share/doc/zeroshield/CANARY.md
+  - src: docs/DISPOSITIVI.md
+    dst: /usr/share/doc/zeroshield/DISPOSITIVI.md
   - src: docs/VPN_SETUP.md
     dst: /usr/share/doc/zeroshield/VPN_SETUP.md
 scripts:

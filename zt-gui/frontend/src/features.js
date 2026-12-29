@@ -5,11 +5,33 @@
 // config-apply (password di sistema, backup, ripristino se il servizio non riparte); l'avvio all'accensione e
 // l'icona nella barra sono servizi e si cambiano senza toccare il config.
 
+// Controllo rapido prima della password: quello vero lo fa il demone (config.ParseAccess).
+export function validAccess(x) {
+    const m = /^(\d{1,5})(?:@([0-9a-fA-F.:]+(?:\/\d{1,3})?))?$/.exec(x);
+    return !!m && +m[1] >= 1 && +m[1] <= 65535;
+}
+
+// Uscite previste come testo: una riga per programma, «/percorso porta@indirizzo porta…». Il percorso puo' avere spazi.
+export const egressText = m => Object.entries(m || {}).sort().map(([exe, l]) => [exe, ...l].join(' ')).join('\n');
+export function parseEgress(text) {
+    const out = {};
+    for (const line of text.split('\n').map(l => l.trim()).filter(Boolean)) {
+        const words = line.split(/\s+/), dests = [];
+        while (words.length && validAccess(words[words.length - 1])) dests.unshift(words.pop());
+        const exe = words.join(' ');
+        if (!exe.startsWith('/') || !dests.length) throw new Error(`Riga non valida: «${line}». Serve /percorso/programma seguito da porta o porta@indirizzo.`);
+        out[exe] = [...(out[exe] || []), ...dests];
+    }
+    return out;
+}
+
 export function createFeaturesView(d) {
     const {content, esc, api, getStatus, confirmDialog, toast, goto, switchMode} = d;
     let model = null, boot = null, tray = null, loading = false, busy = '';
     let dirs = new Set();      // cartelle scelte per il canary (bozza finche' non si preme Attiva)
     let dirsInit = false;
+    let egress = null;         // uscite previste (testo in bozza; null = quelle del config)
+    let ports = null;          // porte aperte in ingresso (testo in bozza; null = quelle del config)
     let hardProfile = '';      // profilo scelto per l'hardening (vuoto = quello del config)
 
     async function load() {
@@ -42,6 +64,8 @@ export function createFeaturesView(d) {
 
     function paint() {
         if (!content || !document.getElementById('fn-root')) return;
+        // Ogni stato del demone ridisegna la pagina: non mentre si scrivono le porte, o il campo perde il cursore.
+        if (!busy && document.activeElement && document.activeElement.id === 'fn-ports') return;
         const st = getStatus() || {};
         const f = (model && model.features) || {};
         const mode = st.mode || '?';
@@ -64,7 +88,26 @@ export function createFeaturesView(d) {
             toggle('fn-poison', poisonOn, ['Attivo', 'Spento'], manualPoison || !model) +
             ` <button class="linklike" data-go="net">Scegli le interfacce →</button>`));
 
-        // 3. Anti-ransomware (canary)
+        // 3. Connessioni in ingresso
+        const inWant = !!f.block_inbound, inOn = !!st.block_inbound, manualIn = !!f.manual_inbound;
+        const saved = (f.allow_inbound || []).join(', ');
+        cards.push(card('Blocca connessioni in ingresso', inOn ? 'Attivo' : inWant ? 'In pausa: sei in Solo osserva' : 'Spento', inOn ? 'on' : inWant ? 'warn' : 'off',
+            `Scarta chi prova a collegarsi a questo PC dalla rete, anche ai container Docker. Quello che apri tu (siti, VPN, SSH verso altri) continua a funzionare. Copre il TCP sulle interfacce filtrate; non l’UDP né il traffico che arriva dentro una VPN.
+             <div class="fn-dirs"><label for="fn-ports">Chi può entrare:</label> <input type="text" id="fn-ports" placeholder="nessuno, oppure 22@192.0.2.5, 8080" value="${esc(ports === null ? saved : ports)}" ${manualIn || !model ? 'disabled' : ''}>${inWant && !manualIn ? ' <button class="chip" id="fn-ports-save">Salva</button>' : ''}</div>
+             <div class="rl-help"><code>22@192.0.2.5</code> apre la porta 22 solo a quell’indirizzo, <code>22@192.0.2.0/24</code> a quella rete, <code>22</code> da solo a chiunque. Un indirizzo si può falsificare: riduce chi può bussare, non dimostra chi è.</div>
+             ${manualIn ? '<div class="rl-help">Nel config <code>block_inbound</code> o <code>allow_inbound</code> è scritto a mano: il pulsante è spento. Modificalo lì.</div>' : ''}`,
+            toggle('fn-inbound', inWant, ['Attivo', 'Spento'], manualIn || !model)));
+
+        // Uscite previste (solo avvisi)
+        const eg = f.expect_egress || {}, nEg = Object.keys(eg).length, manualEg = !!f.manual_egress;
+        cards.push(card('Uscite previste', nEg ? `Avvisa per ${nEg} programm${nEg === 1 ? 'a' : 'i'}` : 'Nessun elenco', nEg ? 'on' : 'off',
+            `Dove può collegarsi un programma dopo aver letto un tuo segreto. Se va altrove ricevi un avviso: <b>non viene bloccato</b>. Chi non è in elenco resta solo registrato in Eventi.
+             <textarea id="fn-egress" rows="3" spellcheck="false" aria-label="Uscite previste, una riga per programma" placeholder="/usr/bin/kubectl 6443@192.0.2.0/24 443" ${manualEg || !model ? 'disabled' : ''}>${esc(egress === null ? egressText(eg) : egress)}</textarea>
+             <div class="rl-help">Una riga per programma: percorso, poi <code>porta@indirizzo</code>, <code>porta@rete</code> o solo <code>porta</code> (ovunque). Più comodo: in Eventi, su un’uscita, «Segna come prevista…».</div>
+             ${manualEg ? '<div class="rl-help">Nel config <code>expect_egress</code> è scritto a mano: modificalo lì.</div>' : ''}`,
+            `<button class="chip" id="fn-egress-save" ${manualEg || !model ? 'disabled' : ''}>Salva elenco</button>`));
+
+        // 4. Anti-ransomware (canary)
         const cOn = !!canary.active;
         const cWant = !!(canary.enabled || f.canary_enabled);
         const cState = cOn ? 'Attivo' : cWant ? 'Voluto ma non partito' : 'Spento';
@@ -81,17 +124,17 @@ export function createFeaturesView(d) {
             toggle('fn-canary', cOn || cWant, ['Attivo', 'Spento'], manualCanary || !model) +
             (cOn ? ` <span class="rl-d">${mode === 'enforce' ? 'Uccide i programmi che toccano le esche.' : 'Solo avvisi (Solo osserva).'}</span>` : '')));
 
-        // 4. Avvio all'accensione
+        // 5. Avvio all'accensione
         cards.push(card('Avvio all’accensione', boot === null ? 'Non disponibile' : boot ? 'Attivo' : 'Spento', boot ? 'on' : 'off',
             `Il demone parte da solo a ogni accensione del computer. Se lo spegni, dopo un riavvio il PC resta <b>senza protezione</b> finché non lo avvii tu.`,
             boot === null ? '' : toggle('fn-boot', boot, ['Attivo', 'Spento'], false)));
 
-        // 5. Icona nella barra
+        // 6. Icona nella barra
         cards.push(card('Icona nella barra', tray === null ? 'Non disponibile' : tray ? 'Attiva' : 'Spenta', tray ? 'on' : 'off',
             `Mostra lo stato in alto (blu = blocca, arancione = solo osserva, rossa = demone spento) e ti avvisa dei blocchi anche a finestra chiusa. Chiuderla non ferma la protezione.`,
             tray === null ? '' : toggle('fn-tray', tray, ['Attiva', 'Spenta'], false)));
 
-        // 6. Hardening del sistema (script harden_system.sh: sempre con anteprima prima)
+        // 7. Hardening del sistema (script harden_system.sh: sempre con anteprima prima)
         const profiles = ['home', 'corporate', 'public-wifi', 'paranoid'];
         const hp = hardProfile || (model && profiles.includes(model.profile) ? model.profile : 'home');
         cards.push(card('Hardening del sistema', 'Manuale', 'warn',
@@ -100,7 +143,7 @@ export function createFeaturesView(d) {
              <button class="chip" id="fn-harden">Vedi cosa cambierebbe…</button>
              <button class="linklike" id="fn-unharden">Annulla hardening…</button>`));
 
-        // 7. VPN: monitor (sempre) e kill-switch (se il tunnel e' configurato nel file)
+        // 8. VPN: monitor (sempre) e kill-switch (se il tunnel e' configurato nel file)
         const vpn = st.vpn || {};
         const vpnCfg = !!(vpn.enabled && vpn.endpoint && vpn.tunnel);
         const ks = !!vpn.killswitch;
@@ -111,7 +154,12 @@ export function createFeaturesView(d) {
             vpnCfg ? toggle('fn-ks', ks, ['Attivo', 'Spento'], false) + ` <button class="linklike" data-go="net">Stato della rete →</button>`
                    : `<button class="linklike" data-go="net">Vedi lo stato della rete →</button>`));
 
-        // 8. FIDO2: interattivo (chiave fisica, PIN, tocco): solo da terminale
+        // Dispositivi fidati: da terminale (la chiave del dispositivo si mostra una volta sola)
+        cards.push(card('Dispositivi fidati (WireGuard)', 'Da terminale', 'off',
+            `Un tuo telefono o portatile entra con una <b>chiave sua</b> e raggiunge solo le porte che gli dai; chi non ha la chiave non vede nulla. <code>sudo bash /usr/share/zeroshield/scripts/wg_devices.sh add telefono 22</code>, poi <code>on</code>. <span class="rl-d">Provato con traffico vero in reti isolate, non ancora con un telefono.</span>`,
+            ''));
+
+        // 9. FIDO2: interattivo (chiave fisica, PIN, tocco): solo da terminale
         cards.push(card('Chiave FIDO2 (firma dei commit)', 'Da terminale', 'off',
             `Crea una chiave SSH legata alla tua chiave fisica (serve il PIN e un tocco) e configura git per firmare i commit. È interattiva, quindi non si può fare da qui: lancia nel terminale <code>bash /usr/share/zeroshield/scripts/setup_fido2.sh</code>. <span class="rl-d">Mai eseguito su un sistema vero.</span>`,
             ''));
@@ -119,7 +167,7 @@ export function createFeaturesView(d) {
         const root = document.getElementById('fn-root');
         // Tre gruppi, nell'ordine in cui servono: cosa protegge, come si comporta il programma, strumenti avanzati.
         const group = (t, list) => `<h3 class="sec">${t}</h3><div class="fn-grid">${list.join('')}</div>`;
-        root.innerHTML = group('Protezione', cards.slice(0, 3)) + group('Comportamento', cards.slice(3, 5)) + group('Strumenti avanzati', cards.slice(5))
+        root.innerHTML = group('Protezione', cards.slice(0, 5)) + group('Comportamento', cards.slice(5, 7)) + group('Strumenti avanzati', cards.slice(7))
             + (busy ? `<div class="rl-bar">${esc(busy)}</div>` : '');
         bind();
     }
@@ -143,6 +191,28 @@ export function createFeaturesView(d) {
             if (!on && !await confirmDialog({title: 'Spegnere il filtro di rete?', body: 'Su una rete Wi-Fi o di ufficio non fidata un attaccante potrebbe rubare credenziali con LLMNR, mDNS o NetBIOS. Il servizio si riavvia (password di sistema).', ok: 'Spegni', danger: true})) return;
             run(on ? 'Accendo il filtro…' : 'Spengo il filtro…',
                 () => api.ApplyFeatures(on, !!(f.canary_enabled), [...dirs]), on ? 'Filtro di rete acceso.' : 'Filtro di rete spento.');
+        };
+        const applyInbound = async on => {
+            const list = ($('fn-ports').value || '').split(/[\s,;]+/).filter(Boolean);
+            const bad = list.find(x => !validAccess(x));
+            if (bad) { toast(`«${bad}» non è valido: scrivi porta oppure porta@indirizzo, separati da virgola.`, true); return; }
+            if (on && !await confirmDialog({title: 'Bloccare le connessioni in ingresso?', body: `Dalla rete nessuno potrà aprire una connessione TCP verso questo PC${list.length ? `, tranne <b>${esc(list.join(', '))}</b>` : ''}. Se usi questo PC come server, o ci entri via SSH, aggiungi prima la porta. Il servizio si riavvia (password di sistema).`, ok: 'Blocca'})) return;
+            if (!on && !await confirmDialog({title: 'Togliere il blocco in ingresso?', body: 'I servizi in ascolto su questo PC torneranno raggiungibili dalla rete, se il firewall lo permette. Il servizio si riavvia (password di sistema).', ok: 'Togli il blocco', danger: true})) return;
+            await run(on ? 'Blocco le connessioni in ingresso…' : 'Tolgo il blocco…', async () => { await api.ApplyInbound(on, list); ports = null; }, on ? 'Connessioni in ingresso bloccate.' : 'Blocco in ingresso tolto.');
+        };
+        const pi = $('fn-ports');
+        if (pi) pi.oninput = () => { ports = pi.value; };
+        const bi = $('fn-inbound');
+        if (bi) bi.onclick = () => applyInbound(!model.features.block_inbound);
+        const ps = $('fn-ports-save');
+        if (ps) ps.onclick = () => applyInbound(true);
+        const et = $('fn-egress');
+        if (et) et.oninput = () => { egress = et.value; };
+        const es = $('fn-egress-save');
+        if (es) es.onclick = async () => {
+            let next;
+            try { next = parseEgress(et.value); } catch (e) { toast(e.message, true); return; }
+            await run('Salvo le uscite previste…', async () => { await api.ApplyEgress(next); egress = null; }, 'Uscite previste salvate.');
         };
         const c = $('fn-canary');
         if (c) c.onclick = async () => {
@@ -223,5 +293,20 @@ export function createFeaturesView(d) {
         if (!model) load();
     }
 
-    return {render, reset: () => { model = null; dirsInit = false; }};
+    // Dagli Eventi: aggiunge «porta@indirizzo» alle uscite previste del programma.
+    async function expectEgress(exe, dest) {
+        exe = exe.replace(/ \(deleted\)$/, '');
+        const m = /^\[?(.*?)\]?:(\d+)$/.exec(dest), entry = m && `${m[2]}@${m[1]}`;
+        if (!m || !validAccess(entry)) { toast('Destinazione non riconosciuta: ' + dest, true); return; }
+        const f = (await api.RulesModel()).features;
+        if (f.manual_egress) { toast('Nel config expect_egress è scritto a mano: modificalo lì.', true); return; }
+        const all = f.expect_egress || {}, have = all[exe] || [];
+        const first = have.length ? '' : ' È la prima per questo programma: da ora le <b>altre</b> destinazioni daranno un avviso, finché non aggiungi anche quelle.';
+        if (!await confirmDialog({title: 'Destinazione prevista?', body: `<span class="rl-mono">${esc(exe)}</span> → <b>${esc(dest)}</b>.${first} Nessuna connessione viene bloccata. Il servizio si riavvia (password di sistema).`, ok: 'Prevista'})) return;
+        await api.ApplyEgress({...all, [exe]: [...have, entry]});
+        model = null; egress = null;
+        toast('Destinazione aggiunta alle uscite previste.');
+    }
+
+    return {render, expectEgress, reset: () => { model = null; dirsInit = false; }};
 }

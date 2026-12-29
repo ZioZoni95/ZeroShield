@@ -523,6 +523,12 @@ func (m model) eventsView() string {
 		if ev.Action == "egress" {
 			icon = evAudit.Render("📤 USCITA ")
 		}
+		if ev.Action == "net" {
+			icon = evBlock.Render("🛰 RETE   ")
+			rows = append(rows, fmt.Sprintf("%s %s  %-15s %s%s %s", icon, clock(ev.Time), ipc.SafeText(ev.Rule),
+				ipc.SafeText(ev.Dest), ipc.SafeText(ev.Exe), ipc.SafeText(ev.Detail)))
+			continue
+		}
 		exe := ipc.SafeText(ev.Exe)
 		if exe == "" {
 			exe = dimStyle.Render("(processo uscito)")
@@ -621,6 +627,7 @@ func (m model) netView() string {
 	rows := []string{
 		fmt.Sprintf("XDP su: %s", xdp),
 		fmt.Sprintf("Drop poisoning (5355/5353/137/138): %v", s.BlockPoisoning),
+		fmt.Sprintf("Connessioni TCP in ingresso bloccate: %v (entra lo stesso: %v)", s.BlockInbound, s.AllowInbound),
 		"Subnet bloccate:",
 	}
 	if len(s.BlockSubnets) == 0 {

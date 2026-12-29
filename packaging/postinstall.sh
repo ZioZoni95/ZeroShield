@@ -6,6 +6,9 @@
 # configure_service.sh o dalla GUI. Se invece il config ha gia' `user:` (aggiornamento di un
 # sistema configurato) il demone viene abilitato all'avvio e, se gira, riavviato col binario nuovo.
 set -e
+if [ ! -e /etc/zt-shield/shield.yaml ]; then
+    install -D -m0644 /usr/share/zeroshield/shield.example.yaml /etc/zt-shield/shield.yaml
+fi
 # Solo se systemd e' l'init (non in container/chroot): niente errori spuri.
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true

@@ -32,7 +32,6 @@ import (
 	"os"
 	"os/signal"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -49,6 +48,7 @@ import (
 	"zt-shield/internal/lsm"
 	"zt-shield/internal/netif"
 	"zt-shield/internal/netstat"
+	"zt-shield/internal/netwatch"
 	"zt-shield/internal/posture"
 	"zt-shield/internal/priv"
 	"zt-shield/internal/vpn"
@@ -60,6 +60,7 @@ import (
 // Indici nella mappa `settings` di zerotrust.c. Devono corrispondere alle #define li'.
 const (
 	settingEnforce = 0 // 0 = audit (logga), 1 = enforce (nega con -EACCES)
+	settingInbound = 2 // 1 = drop XDP delle nuove connessioni TCP in ingresso
 	settingPoison  = 1 // 1 = drop XDP di LLMNR/mDNS/NBT-NS
 )
 
@@ -175,6 +176,10 @@ Opzioni:
 	// Le impostazioni sono lette dal kernel a ogni invocazione del programma.
 	must(objs.Settings.Put(uint32(settingEnforce), b2u(cfg.Enforce())))
 	must(objs.Settings.Put(uint32(settingPoison), b2u(cfg.BlockPoisoning)))
+	// In audit non si blocca niente: chi ci torna per capire un guasto non deve trovare la rete ancora filtrata.
+	blockInbound := cfg.BlockInbound && cfg.Enforce()
+	must(xdp.AllowInbound(objs.AllowInbound, cfg.AllowInbound))
+	must(objs.Settings.Put(uint32(settingInbound), b2u(blockInbound)))
 	// Modalita' per regola: 0 eredita la globale, 1 audit, 2 enforce (stesso id regola del kernel: indice + 1).
 	mixed := false
 	for i, r := range cfg.AllRules() {
@@ -245,71 +250,16 @@ Opzioni:
 	// in poi p/a/topSrc/tracker sono toccati solo da lei, niente data race.
 	ticker := time.NewTicker(time.Duration(cfg.RescanSeconds) * time.Second)
 	defer ticker.Stop()
-	// Radar eBPF: tracker userspace sopra le LRU del kernel (IPv4 e IPv6). La mappa conta per IP, qui si aggiunge
-	// wall-clock (lastSeen quando i contatori crescono) e top-12. La chiave e' il testo dell'indirizzo.
-	type seen struct {
-		poison, subnet uint32
-		last           time.Time
-	}
-	tracker := map[string]*seen{}
+	// Radar: i contatori del kernel diventano la classifica delle UI (radar.go).
+	rad := newRadar(time.Now)
 	var topSrc []ipc.SourceStat
 	var lastV6Drops uint64
 	var radarSig string
 	// refreshRadar rilegge i contatori e restituisce true se la classifica e' cambiata (le UI vanno aggiornate).
 	// logV6 controlla il riepilogo IPv6 nel journal: una riga per rescan, non ogni pochi secondi.
 	refreshRadar := func(logV6 bool) bool {
-		stats := xdp.ReadStats(objs.XdpStats)
-		stats6 := xdp.ReadStats6(objs.XdpStats6)
-		// FIX: il tracker cresceva senza limite (IP sorgente spoofati su mDNS = memoria illimitata). Ora segue le
-		// LRU del kernel: un IP sfrattato dal kernel esce anche da qui.
-		live := make(map[string]bool, len(stats)+len(stats6))
-		type row struct {
-			ip             string
-			poison, subnet uint32
-		}
-		rows := make([]row, 0, len(stats)+len(stats6))
-		for _, st := range stats {
-			rows = append(rows, row{xdp.IPString(st.IP), st.Poison, st.Subnet})
-		}
-		for _, st := range stats6 {
-			rows = append(rows, row{xdp.IPString6(st.IP), st.Poison, 0})
-		}
-		for _, r := range rows {
-			live[r.ip] = true
-		}
-		for ip := range tracker {
-			if !live[ip] {
-				delete(tracker, ip)
-			}
-		}
-		for _, r := range rows {
-			tot := r.poison + r.subnet
-			e, ok := tracker[r.ip]
-			if !ok {
-				e = &seen{}
-				tracker[r.ip] = e
-			}
-			if tot > e.poison+e.subnet {
-				e.last = time.Now()
-			}
-			e.poison, e.subnet = r.poison, r.subnet
-		}
-		topSrc = topSrc[:0]
-		for ip, e := range tracker {
-			topSrc = append(topSrc, ipc.SourceStat{
-				IP: ip, Poison: e.poison, Subnet: e.subnet,
-				Total: e.poison + e.subnet, LastSeen: e.last.UTC().Format(time.RFC3339),
-			})
-		}
-		sort.Slice(topSrc, func(i, j int) bool {
-			if topSrc[i].Total != topSrc[j].Total {
-				return topSrc[i].Total > topSrc[j].Total
-			}
-			return topSrc[i].IP < topSrc[j].IP
-		})
-		if len(topSrc) > 12 {
-			topSrc = topSrc[:12]
-		}
+		rad.update(xdp.ReadStats(objs.XdpStats), xdp.ReadStats6(objs.XdpStats6), xdp.ReadInbound(objs.XdpInbound))
+		topSrc = rad.top()
 		if logV6 {
 			// Totale IPv6 aggregato: una riga per rescan se cresce (il dettaglio per indirizzo e' nel radar).
 			if n := xdp.ReadV6Drops(objs.XdpV6Drops); n > lastV6Drops {
@@ -346,6 +296,11 @@ Opzioni:
 		log.Printf("🔥 XDP attivo su %v (%s; poisoning drop: %v)", xm.Names(), mode, cfg.BlockPoisoning)
 	}
 	n := xdp.BlockSubnets(objs.InfectedSubnets, cfg.BlockSubnets)
+	if blockInbound {
+		log.Printf("🚪 Connessioni TCP in ingresso bloccate (entra lo stesso: %v)", cfg.AllowInbound)
+	} else if cfg.BlockInbound {
+		log.Printf("ℹ️ block_inbound chiesto ma non attivo: vale solo in enforce")
+	}
 	log.Printf("🚫 Subnet bloccate: %d/%d", n, len(cfg.BlockSubnets))
 	warnedUncovered := map[string]bool{}
 	warnUncovered := func() {
@@ -398,6 +353,17 @@ Opzioni:
 	// canaryActive: il watcher fanotify e' davvero partito (la config puo' chiederlo e l'avvio fallire,
 	// per esempio senza CAP_SYS_ADMIN): la GUI mostra lo stato reale, non solo quello voluto.
 	var canaryActive atomic.Bool
+	// Segnali di intrusione dalla rete (scansioni, gateway sostituito, porte nuove): solo avvisi, vedi internal/netwatch.
+	nw := netwatch.New()
+	netAlerts := func(alerts []netwatch.Alert) {
+		for _, al := range alerts {
+			who := cmp.Or(al.Source, al.Exe, "programma sconosciuto")
+			log.Printf("🛰️ [RETE] %s: %s %s", al.Kind, ipc.SafeText(who), al.Detail)
+			if srv != nil {
+				srv.Publish(ipc.WireEvent{Action: "net", Rule: al.Kind, Dest: al.Source, Exe: al.Exe, PID: uint32(al.PID), Detail: al.Detail})
+			}
+		}
+	}
 	publishStatus := func() {
 		if srv == nil {
 			return
@@ -407,7 +373,9 @@ Opzioni:
 			rules = append(rules, ipc.RuleSummary{Name: r.Name, Paths: r.Paths, Allow: r.Allow,
 				Mode: cfg.EffectiveMode(r), DenyWrite: r.DenyWrite})
 		}
-		listening, listeningTotal := listeningSnapshot()
+		entries, listeningTotal := netstat.Listening(maxListening)
+		netAlerts(nw.Ports(entries))
+		listening := listenEntries(entries)
 		var ifs []ipc.IfaceInfo
 		for _, i := range netif.List(netif.Sys, netif.Up) {
 			ifs = append(ifs, ipc.IfaceInfo{Name: i.Name, Kind: i.Kind, Up: i.Up, Covered: slices.Contains(xm.Names(), i.Name), NoEth: i.NoEth})
@@ -417,7 +385,8 @@ Opzioni:
 			HookLSM: true, XDP: xm.Names(),
 			Protected: p, Allowed: a,
 			BlockPoisoning: cfg.BlockPoisoning, BlockSubnets: cfg.BlockSubnets,
-			Vpn: curVpn, TopSources: topSrc,
+			Vpn: curVpn, TopSources: topSrc, SourcesTotal: len(rad.seen), DropsTotal: rad.total(),
+			BlockInbound: blockInbound, AllowInbound: cfg.AllowInbound,
 			Listening: listening, ListeningTotal: listeningTotal, Rules: rules,
 			Version:    version,
 			Interfaces: ifs, IfaceAuto: strings.TrimSpace(cfg.Interface) == "",
@@ -480,7 +449,14 @@ Opzioni:
 				}
 				syncIfaces()
 			case <-radarTick.C:
-				if refreshRadar(false) {
+				netAlerts(nw.Scans(xdp.ReadScans(objs.XdpScan)))
+				netAlerts(nw.Gateway())
+				inbound := xdp.ReadInbound(objs.XdpInbound)
+				netAlerts(nw.Inbound(inbound))
+				netAlerts(nw.Devices(inbound))
+				changed := refreshRadar(false)
+				netAlerts(nw.Dropped(rad.takeFresh()))
+				if changed {
 					publishStatus()
 				}
 			case <-ticker.C:
@@ -583,13 +559,18 @@ Opzioni:
 			log.Printf("⚠️ ring buffer delle connessioni in uscita: %v", err)
 		} else {
 			defer egRd.Close()
-			go audit.RunEgress(egRd, mgr.RuleName, exeIdx.Resolve, func(ev audit.EgressEvent) {
+			expect, _ := config.ParseEgress(cfg.ExpectEgress) // gia' controllato da Validate
+			go audit.RunEgress(egRd, mgr.RuleName, exeIdx.Resolve, expect, func(ev audit.EgressEvent) {
 				if srv == nil {
 					return
 				}
+				detail := ""
+				if ev.Odd {
+					detail = "destinazione non prevista per " + ev.Comm
+				}
 				srv.Publish(ipc.WireEvent{
 					Action: "egress", PID: ev.PID, Comm: ev.Comm, Exe: ev.Exe, Rule: ev.Rule,
-					Dest: ev.Dest, Scope: ev.Scope,
+					Dest: ev.Dest, Scope: ev.Scope, Detail: detail,
 				})
 			})
 			log.Println("📤 Audit delle connessioni in uscita attivo (solo registro).")
@@ -665,18 +646,16 @@ Opzioni:
 // client a ogni publish: oltre qualche centinaio la riga supera il buffer del client.
 const maxListening = 256
 
-// listeningSnapshot converte internal/netstat in ipc (taglie diverse, stesso dato) e
-// restituisce anche il totale, cosi' le UI dichiarano il troncamento. La sanificazione
-// dei testi la fa ipc.UpdateStatus, in un punto solo.
-func listeningSnapshot() ([]ipc.ListenEntry, int) {
-	entries, total := netstat.Listening(maxListening)
+// listenEntries converte internal/netstat in ipc (tipi diversi, stesso dato). La sanificazione dei testi la fa
+// ipc.UpdateStatus, in un punto solo.
+func listenEntries(entries []netstat.Entry) []ipc.ListenEntry {
 	out := make([]ipc.ListenEntry, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, ipc.ListenEntry{
 			Proto: e.Proto, Addr: e.Addr, Port: e.Port, PID: e.PID, Exe: e.Exe,
 		})
 	}
-	return out, total
+	return out
 }
 
 // must: usato solo per i Put sulle mappe delle impostazioni, dove un errore

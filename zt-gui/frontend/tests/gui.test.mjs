@@ -65,6 +65,7 @@ page.on('pageerror', e => errors.push(String(e)));
 
 await page.addInitScript((status) => {
   window.__handlers = {};
+  window.__inCalls = [];
   window.__status = status;
   window.go = { main: { App: {
     GetStatus: async () => window.__status,
@@ -78,6 +79,8 @@ await page.addInitScript((status) => {
     SetBootEnabled: async (on) => { window.__bootCalls.push(on); window.__boot = on; },
     TrayEnabled: async () => window.__tray,
     SetTrayEnabled: async (on) => { window.__trayCalls.push(on); window.__tray = on; },
+    ApplyInbound: async (on, ports) => { window.__inCalls.push([on, ports]); window.__rm.features.block_inbound = on; window.__rm.features.allow_inbound = ports; },
+    ApplyEgress: async m => { window.__egCalls = [...(window.__egCalls || []), m]; window.__rm.features.expect_egress = m; },
     ApplyFeatures: async (poison, canary, dirs) => { window.__featCalls.push([poison, canary, dirs]); },
     HardenPreview: async (p) => { window.__hardPrev.push(p); return 'diff finto per ' + p + '\n+ ufw default deny incoming'; },
     HardenApply: async (p) => { window.__hardApply.push(p); },
@@ -124,6 +127,7 @@ await page.addInitScript((status) => {
     'keepassxc': prog('keepassxc', '/usr/bin/keepassxc'),
     'miotool': prog('miotool', '/home/u/.local/bin/miotool', { trusted: false, ok: false, fix: 'sudo install ...', trust_err: 'appartiene a uid 1000' }),
     '/usr/local/bin/lazygit': prog('lazygit', '/usr/local/bin/lazygit'),
+    '/home/u/.local/bin/miotool': prog('miotool', '/home/u/.local/bin/miotool', { trusted: false, ok: false, fix: 'sudo install ...', trust_err: 'appartiene a uid 1000' }),
   };
   window.__trustResult = {
     '/home/linuxbrew/.linuxbrew/Cellar/k9s/0.51.0/bin/k9s': prog('k9s', '/usr/local/bin/k9s'),
@@ -238,11 +242,23 @@ await page.evaluate(() => window.__emit('shield:status', Object.assign({}, windo
 })));
 await page.waitForTimeout(80);
 const net = await page.textContent('#content');
-check('Rete: mostra UDP', net.includes('udp') && net.includes('5353'));
+check('Rete: mostra UDP', net.includes('Porte UDP') && net.includes('5353'));
 check('Rete: IPv6 tra parentesi [::1]:631', net.includes('[::1]:631'));
-check('Rete: dichiara il troncamento (mostrate 3 di 300)', net.includes('mostrate 3 di 300'));
+check('Rete: dichiara il troncamento (lette 3 di 300)', net.includes('lette 3 porte di 300'));
 check('Rete: exe con HTML non interpretato (nessun <b> creato dal testo ostile)', (await page.evaluate(() => Array.from(document.querySelectorAll('#content b')).filter(b => b.textContent === 'evil').length)) === 0);
 check('Rete: ...e il testo ostile compare come testo letterale', net.includes('<b>evil</b>'));
+
+// Le porte sono raggruppate per programma: solo il TCP raggiungibile da fuori resta in vista.
+await page.evaluate(() => window.__emit('shield:status', Object.assign({}, window.__status, {
+  listening: [
+    { proto: 'tcp', addr: '0.0.0.0', port: 22, pid: 5, exe: '/usr/sbin/sshd' }, { proto: 'tcp6', addr: '::', port: 22, pid: 5, exe: '/usr/sbin/sshd' },
+    ...[17, 18, 19, 20].map(n => ({ proto: 'udp', addr: `172.${n}.0.1`, port: 3702, pid: 8, exe: '/usr/bin/wsdd' })),
+    { proto: 'tcp', addr: '127.0.0.1', port: 631, pid: 9, exe: '/usr/sbin/cupsd' },
+  ], listening_total: 7,
+})));
+await page.waitForTimeout(80);
+const ports = await page.evaluate(() => ({ open: document.querySelectorAll('#content > table.compact tr').length - 1, all: document.querySelectorAll('#content table.compact tr').length - document.querySelectorAll('#content table.compact').length, folded: document.querySelectorAll('#content details.ports:not([open])').length }));
+check('Rete: porte raggruppate, in vista solo il TCP esposto', ports.open === 1 && ports.all === 3 && ports.folded === 2, JSON.stringify(ports));
 
 // --- Guida: percorso da pacchetto e da sorgente, nessun cp che sovrascrive
 await page.click('#sidebar button[data-view="guide"]');
@@ -697,6 +713,14 @@ check('regole: "Autorizza i pronti" mette il programma in bozza', (await page.te
 check('regole: con solo cat non autorizzabile non si promette il via libera', !(await page.textContent('#rl-guide')).includes('Vai a Configurazione'));
 await page.click('#rl-cancel');
 
+// Programma tuo (si ricompila): «Fidati del file» lo mette in bozza come fiducia per file
+await page.evaluate(() => window.__emit('shield:event', { time: '2026-10-05T10:03:00Z', action: 'blocked', pid: 900, comm: 'miotool', exe: '/home/u/.local/bin/miotool', rule: 'cloud-creds', inode: 8 }));
+await page.waitForSelector('[data-seen-dir]');
+await page.click('[data-seen-dir]');
+check('regole: «Fidati del file» mette il file in bozza', (await page.textContent('.rl-bar')).includes('1 modifica'));
+check('regole: il file fidato compare tra i programmi della regola', (await page.locator('.rl-chip.add', { hasText: 'miotool' }).count()) > 0);
+await page.click('#rl-cancel');
+
 // Un altro programma: controllo con esito spiegato
 await page.fill('#rl-in', 'lazygit');
 await page.click('#rl-check');
@@ -1027,6 +1051,60 @@ if (shots) {
   }
 }
 
+await page.click('#sidebar button[data-view="net"]');
+await page.waitForSelector('#net-signals');
+// --- Segnali di intrusione dalla rete (evento con action "net")
+check('Rete: senza segnali lo dice', (await page.textContent('#net-signals')).includes('Nessun segnale di intrusione'));
+const readsBefore = await page.evaluate(() => { document.querySelector('#sidebar button[data-view="status"]').click(); return document.querySelector('.tile-n[data-count]') && [...document.querySelectorAll('.tile-n')].map(t => t.dataset.count).join(); });
+await page.evaluate(() => {
+  const ev = o => window.__emit('shield:event', Object.assign({ time: new Date().toISOString(), action: 'net', pid: 0, comm: '', inode: 0 }, o));
+  ev({ rule: 'port-scan', dest: '192.0.2.9', detail: 'ha provato almeno 31 porte <img src=x onerror=window.__pwned=1>' });
+  ev({ rule: 'gateway-mac', dest: '192.0.2.1', detail: 'vecchio di giorni', time: '2026-10-05T10:02:30Z' });
+  ev({ rule: 'new-port', pid: 77, exe: '/usr/bin/python3.12', detail: 'ha aperto la porta 8000 verso la rete' });
+  window.__emit('shield:status', Object.assign({}, window.__status));
+});
+await page.waitForFunction(() => document.querySelector('#content .recent') && document.querySelector('#content .recent').textContent.includes('porta 8000'), null, { timeout: 5000 });
+const st1 = await page.evaluate(() => ({ counts: [...document.querySelectorAll('.tile-n')].map(t => t.dataset.count).join(), todo: [...document.querySelectorAll('.todo li.no')].map(l => l.textContent).join('|') }));
+check('Stato: i segnali di rete non contano come letture di segreti', st1.counts === readsBefore, `${readsBefore} -> ${st1.counts}`);
+check('Stato: la scansione compare in «Da fare», la porta aperta no', st1.todo.includes('Intrusioni dalla rete 1 segnale'), st1.todo.replace(/\s+/g, ' ').slice(0, 160));
+const heroT = await page.textContent('.hero-t');
+await page.click('#sidebar button[data-view="net"]');
+const sig = await page.textContent('#net-signals');
+check('Stato: con un segnale recente la testata avvisa', heroT.includes('Attività sospetta dalla rete'), heroT);
+check('Rete: il segnale dice chi, cosa e cosa fare', sig.includes('1 segnale da controllare') && sig.includes('192.0.2.9') && sig.includes('chiedi all’IT'));
+check('Rete: il testo del segnale non viene interpretato', await page.evaluate(() => !window.__pwned && !document.querySelector('#net-signals img')));
+await page.click('#net-events');
+check('Eventi: filtro «Rete» con tutti i segnali, anche vecchi', await page.locator('#ev-body tr').count() === 4 && (await page.textContent('#ev-body')).includes('porta 8000'));
+// Connessione bloccata e sorgente scartata: visibili in Eventi, senza far scattare l'allarme.
+const before = await page.evaluate(() => window.__emit && document.querySelectorAll('#ev-body tr').length);
+await page.evaluate(() => {
+  const ev = o => window.__emit('shield:event', Object.assign({ time: new Date().toISOString(), action: 'net', pid: 0, comm: '', inode: 0 }, o));
+  ev({ rule: 'inbound-blocked', dest: '192.0.2.77', detail: 'connessione in ingresso bloccata sulla porta 5100' });
+  ev({ rule: 'source-dropped', dest: '192.0.2.78', detail: 'traffico scartato' });
+});
+await page.waitForFunction(n => document.querySelectorAll('#ev-body tr').length === n + 2, before);
+await page.click('#ev-bar .chip[data-t="blocked"]');
+const blk = await page.textContent('#ev-body');
+check('Eventi: la connessione bloccata sta tra i Blocchi, la sorgente scartata no', blk.includes('192.0.2.77') && blk.includes('porta 5100') && !blk.includes('192.0.2.78'));
+await page.evaluate(() => window.__emit('shield:status', Object.assign({}, window.__status, { block_inbound: true, allow_inbound: ['22', '5200@192.0.2.5'], sources_total: 40, drops_total: 5000,
+  listening: [{ proto: 'tcp', addr: '0.0.0.0', port: 5100, pid: 5, exe: '/usr/bin/docker-proxy' }, { proto: 'tcp', addr: '0.0.0.0', port: 22, pid: 6, exe: '/usr/sbin/sshd' }, { proto: 'tcp', addr: '0.0.0.0', port: 5200, pid: 7, exe: '/usr/bin/x' }], listening_total: 3,
+  top_sources: [{ ip: '192.0.2.1', poison: 300, total: 300, last_seen: '2026-10-05T10:02:30Z' }, { ip: '192.0.2.77', inbound: 2, total: 2, new: true, last_seen: '2026-10-05T10:02:30Z' }] })));
+await page.click('#sidebar button[data-view="radar"]');
+await page.waitForSelector('#radar-list tr[data-ip="192.0.2.77"]');
+const rad = await page.textContent('#radar-list tr[data-ip="192.0.2.77"]');
+check('Radar: la sorgente nuova e bloccata si riconosce', rad.includes('bloccata') && rad.includes('nuova') && rad.includes('2 tentativi'), rad.replace(/\s+/g, ' '));
+check('Radar: dice quante sorgenti non mostra', (await page.textContent('#content .sub')).includes('2 sorgenti su 40'));
+await page.click('#sidebar button[data-view="net"]');
+await page.waitForSelector('#net-signals');
+const shut = await page.evaluate(() => [...document.querySelectorAll('#content > table.compact tr')].slice(1).map(r => r.textContent.includes('chiusa dal filtro') ? 'chiusa' : r.textContent.includes('solo 192.0.2.5') ? 'solo' : 'aperta'));
+check('Rete: porta 5100 chiusa dal filtro, 22 (lasciata aperta) no', JSON.stringify(shut) === '["aperta","chiusa","solo"]', JSON.stringify(shut));
+check('Rete: un blocco riuscito non e\' un\'intrusione da controllare', (await page.textContent('#net-signals')).includes('1 segnale da controllare'));
+await page.click('#sidebar button[data-view="events"]');
+await page.click('#ev-bar .chip[data-t="all"]');
+await page.click('#sidebar button[data-view="rules"]');
+await page.waitForSelector('#rl-seen');
+check('Regole: i segnali di rete non sono «programmi visti»', !(await page.textContent('#rl-seen')).includes('python3.12'));
+
 check('nessun errore JavaScript nella pagina', errors.length === 0, errors.join(' | '));
 // Storico alla connessione: un evento riletto (replay) gia presente non si duplica; quelli in diretta restano tutti
 {
@@ -1071,7 +1149,7 @@ for (const v of ['guide', 'config']) {
   await page.click('#sidebar button[data-view="features"]');
   await page.waitForSelector('#fn-root .fn-card');
   const titles = await page.evaluate(() => [...document.querySelectorAll('#fn-root .fn-head b')].map(b => b.textContent));
-  check('funzioni: otto schede (segreti, rete, canary, avvio, icona, hardening, VPN, FIDO2)', titles.length === 8 && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
+  check('funzioni: undici schede (segreti, rete, ingresso, uscite, canary, avvio, icona, hardening, VPN, dispositivi, FIDO2)', titles.length === 11 && titles.some(t => t.includes('in ingresso')) && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
   check('funzioni: il canary spento mostra le cartelle da scegliere', (await page.locator('#fn-root [data-dir]').count()) === 2);
   check('funzioni: l\'icona (accesa) risulta Attiva', (await page.textContent('#fn-tray')).includes('Attiva'));
 
@@ -1081,6 +1159,24 @@ for (const v of ['guide', 'config']) {
   await page.click('#dlg-ok');
   await page.waitForFunction(() => window.__featCalls.length === 1);
   check('funzioni: spegnere il filtro chiama ApplyFeatures(false, false, …)', await page.evaluate(() => window.__featCalls[0][0] === false && window.__featCalls[0][1] === false), JSON.stringify(await page.evaluate(() => window.__featCalls)));
+
+  // Connessioni in ingresso: porte controllate prima di chiamare il demone, bozza conservata mentre arrivano stati
+  await page.waitForSelector('#fn-inbound:not([disabled])');
+  await page.fill('#fn-ports', '22, 99999');
+  await page.click('#fn-inbound');
+  await page.waitForTimeout(80);
+  check('ingresso: una porta impossibile non arriva al demone', await page.evaluate(() => !document.querySelector('#dlg') && window.__inCalls.length === 0));
+  await page.fill('#fn-ports', '22@192.0.2.5, 8080');
+  await page.evaluate(() => window.__emit('shield:status', Object.assign({}, window.__status)));
+  await page.waitForTimeout(80);
+  check('ingresso: uno stato nuovo non cancella cio\' che si sta scrivendo', await page.evaluate(() => document.activeElement.id === 'fn-ports' && document.activeElement.value === '22@192.0.2.5, 8080'));
+  await page.click('#fn-inbound');
+  await page.waitForSelector('#dlg');
+  check('ingresso: la conferma elenca le porte aperte', (await page.textContent('#dlg')).includes('22@192.0.2.5, 8080'));
+  await page.click('#dlg-ok');
+  await page.waitForSelector('#fn-ports-save');
+  check('ingresso: chiama ApplyInbound(true, [22@…, 8080])', await page.evaluate(() => JSON.stringify(window.__inCalls) === '[[true,["22@192.0.2.5","8080"]]]'));
+  check('ingresso: in audit la scheda dice che e\' in pausa', (await page.textContent('#fn-root')).includes('In pausa: sei in Solo osserva'));
 
   // Canary: acceso con le cartelle scelte
   await page.waitForSelector('#fn-canary:not([disabled])');
@@ -1156,6 +1252,23 @@ for (const v of ['guide', 'config']) {
   const body = await page.textContent('#ev-body');
   check('uscita: la riga mostra programma e destinazione', body.includes('/usr/bin/python3.12') && body.includes('203.0.113.9:443') && body.includes('Uscita'));
   check('uscita: la rete locale e distinta da Internet', body.includes('rete locale') && body.includes('10.209.4.1:6443'));
+  await page.evaluate(() => window.__emit('shield:event', { time: '2026-10-05T12:30:02Z', action: 'egress', pid: 7003, comm: 'git', exe: '/usr/bin/git', rule: 'ssh-keys', inode: 0, dest: '[2001:db8::9]:22', scope: 'internet', detail: 'destinazione non prevista per git' }));
+  await page.waitForFunction(() => document.querySelector('#ev-body').textContent.includes('Uscita non prevista'));
+  await page.click('#ev-body [data-expect="[2001:db8::9]:22"]');
+  await page.click('#dlg-ok');
+  await page.waitForFunction(() => (window.__egCalls || []).length === 1);
+  check('uscita: «Segna come prevista» salva programma, porta e indirizzo (IPv6)', JSON.stringify(await page.evaluate(() => window.__egCalls[0])) === '{"/usr/bin/git":["22@2001:db8::9"]}');
+  await page.click('#sidebar button[data-view="features"]');
+  await page.waitForFunction(() => (document.querySelector('#fn-egress') || {}).value === '/usr/bin/git 22@2001:db8::9');
+  await page.fill('#fn-egress', 'kubectl 443');
+  await page.click('#fn-egress-save');
+  await page.waitForTimeout(100);
+  check('uscita: una riga senza percorso assoluto non si salva', await page.evaluate(() => window.__egCalls.length) === 1);
+  await page.fill('#fn-egress', '/opt/mia app/x 443 6443@192.0.2.0/24');
+  await page.click('#fn-egress-save');
+  await page.waitForFunction(() => window.__egCalls.length === 2);
+  check('uscita: elenco scritto a mano, percorso con spazi', JSON.stringify(await page.evaluate(() => window.__egCalls[1])) === '{"/opt/mia app/x":["443","6443@192.0.2.0/24"]}');
+  await page.click('#sidebar button[data-view="events"]');
   await page.click('#ev-bar [data-t="egress"]');
   await page.waitForTimeout(150);
   const onlyEg = await page.evaluate(() => [...document.querySelectorAll('#ev-body tr')].slice(1).every(r => r.textContent.includes('Uscita')) && document.querySelectorAll('#ev-body tr').length > 2);

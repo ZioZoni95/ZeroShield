@@ -5,6 +5,61 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.48': {
+        title: 'Novità della versione 0.0.48',
+        items: [
+            ['Chi bussa: più indizi', 'Blocchi in ingresso e scansioni mostrano anche la scheda di rete (indirizzo MAC) e il produttore.'],
+            ['Vedi anche chi entra', 'Le connessioni ammesse da «Chi può entrare» compaiono in Eventi.'],
+            ['Possibile indirizzo rubato', 'Se lo stesso indirizzo arriva da un’altra scheda di rete entro un’ora, ricevi un avviso.'],
+        ],
+        note: 'Sono indizi: anche il MAC si può falsificare. Solo una chiave (Dispositivi fidati) dimostra chi è.',
+    },
+    '0.0.47': {
+        title: 'Novità della versione 0.0.47',
+        items: [
+            ['Dispositivi fidati', 'Un tuo telefono o portatile può entrare in questo PC con una chiave sua, solo sulle porte che gli dai. Si prepara da terminale: le istruzioni sono in Funzioni, «Dispositivi fidati».'],
+        ],
+        note: 'Spento finché non lo accendi tu.',
+    },
+    '0.0.46': {
+        title: 'Novità della versione 0.0.46',
+        items: [
+            ['Uscite previste', 'Per ogni programma puoi dire dove è normale che si colleghi dopo aver letto un tuo segreto. Se va altrove ricevi un avviso. In Eventi basta «Segna come prevista…».'],
+        ],
+        note: 'Solo avvisi: nessuna connessione in uscita viene bloccata.',
+    },
+    '0.0.45': {
+        title: 'Novità della versione 0.0.45',
+        items: [
+            ['Decidi chi può entrare, non solo da quale porta', 'In Funzioni puoi scrivere 22@192.0.2.5: la porta 22 si apre solo a quell’indirizzo. Vale anche per una rete intera (22@192.0.2.0/24).'],
+        ],
+        note: 'Un indirizzo si può falsificare: è un filtro, non un documento d’identità.',
+    },
+    '0.0.44': {
+        title: 'Novità della versione 0.0.44',
+        items: [
+            ['Blocco delle connessioni in ingresso', 'Da Funzioni puoi impedire a chiunque sulla rete di collegarsi a questo PC, container Docker compresi. Scegli tu le porte da lasciare aperte.'],
+            ['I blocchi di rete si vedono in Eventi', 'Una riga dice chi ha provato a collegarsi e su quale porta, e quali nuove sorgenti sono state scartate.'],
+            ['Radar: compaiono anche le sorgenti nuove', 'Prima mostrava solo le 12 con più pacchetti: chi era appena arrivato restava invisibile.'],
+        ],
+        note: 'Il blocco in ingresso è spento finché non lo accendi e agisce solo in Blocca.',
+    },
+    '0.0.43': {
+        title: 'Novità della versione 0.0.43',
+        items: [
+            ['Avvisi di intrusione dalla rete', 'ZeroShield ti avvisa se qualcuno scansiona le porte del PC, se il gateway viene sostituito da un altro dispositivo o se un programma apre una porta verso la rete. Avvisa soltanto, non blocca.'],
+            ['Pagina Rete più leggibile', 'In alto i segnali sospetti con cosa fare; le porte aperte sono raggruppate per programma e in vista restano solo quelle raggiungibili da fuori.'],
+            ['Blocchi spiegati meglio', 'In Eventi ogni blocco dice per quale protezione il programma non è autorizzato. C’è il filtro «Rete».'],
+        ],
+        note: 'In ufficio una scansione può essere un controllo dell’IT.',
+    },
+    '0.0.42': {
+        title: 'Novità della versione 0.0.42',
+        items: [
+            ['Meno falsi blocchi per i tuoi programmi', 'In Regole un programma tuo (che ricompili o che si aggiorna da solo) ha il pulsante «Fidati del file»; «Consenti…» in Eventi lo propone da solo. Resta valido dopo una ricompilazione.'],
+        ],
+        note: 'È una fiducia più debole di un programma di root. Se avevi scritto `allow_dirs` a mano nel config, spostala nel blocco gestito.',
+    },
     '0.0.41': {
         title: 'Novità della versione 0.0.41',
         items: [

@@ -427,3 +427,56 @@ func TestModelFeaturesFromConfig(t *testing.T) {
 		t.Errorf("funzioni dopo la scelta inattese: %+v", m.Features)
 	}
 }
+
+func TestAllowDirsRoundTripAndManual(t *testing.T) {
+	c := Choice{AllowDirs: map[string][]string{"cloud-creds": {"/home/u/.local/bin/tool", "/home/u/.local/bin/tool"}}}
+	out, err := Apply("mode: enforce\n", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Parse(out)
+	if err != nil || len(got.AllowDirs["cloud-creds"]) != 1 || got.AllowDirs["cloud-creds"][0] != "/home/u/.local/bin/tool" {
+		t.Fatalf("giro andata e ritorno: %+v %v", got, err)
+	}
+	if _, err := Parse("mode: enforce\nallow_dirs:\n  cloud-creds: [/home/u/x]\n"); err != ErrManual {
+		t.Errorf("allow_dirs a mano doveva dare ErrManual, dato %v", err)
+	}
+	for _, bad := range []string{"relativo/x", "/home/u/*", "/home/u/../x"} {
+		if _, err := Render(Choice{AllowDirs: map[string][]string{"cloud-creds": {bad}}}); err == nil {
+			t.Errorf("%q doveva essere rifiutato", bad)
+		}
+	}
+	// Un profilo importato non porta ne' toglie i percorsi personali.
+	if m := mergeChoice(c, Choice{}, true); len(m.AllowDirs) != 1 {
+		t.Errorf("replace ha perso allow_dirs: %+v", m)
+	}
+}
+
+func TestInboundRoundTripAndManual(t *testing.T) {
+	text, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []string{"22@192.0.2.5", "8080", "8080"}, ExpectEgress: map[string][]string{"/usr/bin/k": {"443", "443"}, "/usr/bin/vuoto": {}}})
+	if err != nil || !strings.Contains(text, "block_inbound: true") || !strings.Contains(text, `allow_inbound: [22@192.0.2.5, "8080"]`) {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	if err := Validate(text); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Parse(text)
+	if err != nil || !c.BlockInbound || len(c.AllowInbound) != 2 || len(c.ExpectEgress) != 1 || len(c.ExpectEgress["/usr/bin/k"]) != 1 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, replace := range []bool{true, false} {
+		if m := mergeChoice(c, Choice{}, replace); !m.BlockInbound || len(m.AllowInbound) != 2 || len(m.ExpectEgress) != 1 {
+			t.Errorf("un profilo importato (replace=%v) non deve togliere il blocco: %+v", replace, m)
+		}
+	}
+	if _, err := Apply("profile: home\nuser: u\nallow_inbound: [22]\n", Choice{BlockInbound: true}); err != ErrManualFeature {
+		t.Errorf("chiave scritta a mano: %v", err)
+	}
+	if _, err := Apply("profile: home\nuser: u\n", Choice{BlockInbound: true, AllowInbound: []string{"0"}}); err == nil {
+		t.Error("porta 0 accettata")
+	}
+	// Un numero scritto a mano senza virgolette resta valido.
+	if err := Validate("profile: home\nuser: u\nblock_inbound: true\nallow_inbound: [22, 443@192.0.2.0/24]\n"); err != nil {
+		t.Error(err)
+	}
+}

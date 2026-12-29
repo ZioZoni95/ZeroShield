@@ -2,6 +2,53 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.48] — 2026-12-29
+
+- **Più indizi su chi bussa**: blocchi in ingresso e scansioni riportano il MAC e il produttore (dall'elenco di systemd, nessuna richiesta in rete). Se la sorgente è su un'altra rete lo dice: il MAC visibile sarebbe quello del router.
+- **Ingressi ammessi visibili**: con `block_inbound` attivo, chi entra grazie ad `allow_inbound` compare in Eventi (`inbound-allowed`). Prima chi si prendeva un indirizzo ammesso entrava senza lasciare traccia.
+- **Possibile indirizzo rubato** (`source-mac`): stesso IP, altra scheda entro un'ora: avviso e notifica. Solo con `block_inbound` attivo. Non blocca.
+- **Strumento di build della GUI**: `vite` 8.3.5 → 8.4.6 per l'avviso critico GHSA-p4f5-76q4-ffq7. Riguarda il server di sviluppo (`npm run dev`) esposto in rete, non il programma installato.
+
+## [0.0.47] — 2026-12-29
+
+- **Dispositivi fidati via WireGuard** (`scripts/wg_devices.sh`, [`docs/DISPOSITIVI.md`](docs/DISPOSITIVI.md)): ogni dispositivo ha una chiave sua e raggiunge solo le porte che gli dai, comprese quelle pubblicate da Docker. Un dispositivo tolto non entra più. Le regole entrano prima del tunnel: se non si caricano, il tunnel non parte. Spento finché non lo accendi.
+- Non usa `wg-quick`: sul PC di prova (Ubuntu) il profilo AppArmor di sistema gli impedisce di partire.
+
+## [0.0.46] — 2026-12-29
+
+- **Uscite previste (`expect_egress`)**: per ogni programma, dove è normale che si colleghi dopo aver letto un segreto (`6443@192.0.2.0/24`, `443`). Fuori elenco: evento «Uscita non prevista» e notifica. **Non blocca.** Un programma senza elenco resta solo registrato. Si compila da Funzioni o da Eventi («Segna come prevista…»). Mai nel profilo condiviso.
+
+## [0.0.45] — 2026-12-29
+
+- **`allow_inbound` per sorgente**: oltre a `22` (chiunque), `22@192.0.2.5` e `22@192.0.2.0/24`, IPv4 e IPv6. Una voce non valida viene rifiutata, mai interpretata come «aperta a tutti». In Rete la porta mostra a chi è aperta.
+- **Aggiornamenti, difetto corretto**: l'aggiornamento non chiede più se sostituire `/etc/zt-shield/shield.yaml`.
+
+## [0.0.44] — 2026-12-29
+
+Blocco delle connessioni in ingresso, e blocchi di rete visibili. **Filtro provato su un kernel reale con pacchetti sintetici (`BPF_PROG_TEST_RUN`) e dal vivo il 2026-12-29: un telefono sulla stessa rete Wi-Fi, verso una porta pubblicata da Docker, bloccato e visibile in Eventi e Radar.**
+
+- **`block_inbound`** (spento di default, da Funzioni): XDP scarta i TCP senza ACK né RST, cioè chi apre una connessione dalla rete, su IPv4 e IPv6. Agisce prima di Docker, quindi vale anche per le porte pubblicate dai container. Le connessioni aperte dal PC non cambiano e non serve tenerne lo stato. Solo in `enforce`. `allow_inbound: [22, …]` elenca le porte che restano aperte.
+- Header TCP spezzati in frammenti e catene IPv6 oltre il limite: con il blocco acceso si scartano, per non essere una scappatoia.
+- **Eventi**: «Bloccato» per ogni sorgente fermata in ingresso (al massimo una riga ogni 10 minuti ciascuna) e «Scartato» per le sorgenti nuove (una riga al minuto che le riassume). Senza notifica desktop.
+- **Radar, difetto corretto**: il demone mandava solo le 12 sorgenti con più pacchetti, quindi una sorgente appena arrivata non si vedeva. Ora si aggiungono le nuove e le bloccate, e si dice quante ne restano fuori. In Stato il totale degli scarti è quello vero.
+- Il blocco e le porte non entrano nel profilo condiviso.
+- **Pacchetto, difetto corretto**: l'aggiornamento poteva chiedere se sostituire `/etc/zt-shield/shield.yaml` con l'esempio (e bloccarsi senza terminale). Ora l'esempio sta in `/usr/share/zeroshield/` e il config si crea solo se manca.
+
+## [0.0.43] — 2026-12-29
+
+Segnali di intrusione dalla rete. **Solo avvisi, nessun blocco automatico** (un IP sorgente si falsifica: un blocco automatico farebbe chiudere fuori il gateway). **Provato con test; non ancora visto con un attacco vero.**
+
+- **Scansione di porte**: XDP conta per sorgente IPv4 le porte TCP toccate da pacchetti senza ACK né RST (SYN, FIN, NULL, XMAS). Avviso da 10 porte diverse in un minuto, al massimo uno ogni 10 minuti per sorgente e 20 in tutto.
+- **Gateway sostituito** (ARP spoofing): avviso se l'indirizzo hardware del gateway cambia senza che il collegamento sia caduto.
+- **Porta aperta**: un programma apre una porta TCP verso la rete che prima non c'era (dopo 5 minuti dall'avvio). Solo in Eventi, senza notifica.
+- **GUI**: riquadro «Intrusioni» in Rete, filtro «Rete» in Eventi, testata di Stato in allerta per 24 ore; porte raggruppate per programma; testo dei blocchi corretto (diceva «non è un programma di root» anche per quelli di root); le connessioni in uscita non sono più contate come letture di segreti; «Configurazione» non è più troncata.
+- Notifica desktop per scansioni e gateway (GUI e icona); TUI: riga «RETE». Protocollo: `action: net` e campo `detail`, aggiunte compatibili.
+
+## [0.0.42] — 2026-12-29
+
+- **Fiducia per file dalla GUI**: `allow_dirs` entra nel blocco gestito (`Choice.AllowDirs`). In Regole, «Fidati del file» per un programma tuo; in Eventi, «Consenti…» lo propone (con avviso sul rischio) invece della copia protetta, che si romperebbe a ogni build. Si vede e si toglie dai programmi della regola (↻). Un profilo importato non porta né toglie questi percorsi.
+- **Migrazione**: un `allow_dirs` scritto a mano fuori dal blocco ora conta come «scritto a mano» (la GUI delle regole resta in sola lettura): va spostato dentro il blocco.
+
 ## [0.0.41] — 2026-12-04
 
 - **`allow_dirs`** (a mano nel config): una regola può fidarsi degli eseguibili dell'utente in una cartella della home (2 livelli, `.git` e `node_modules` esclusi, niente collegamenti simbolici, la home intera è rifiutata). Il demone li ricalcola a ogni rescan e a ogni nuovo file nella cartella, quindi una ricompilazione non richiede di rifare «Consenti». Questi binari restano fuori dal controllo sulle librerie. Più debole di un binario di root: documentato in README.

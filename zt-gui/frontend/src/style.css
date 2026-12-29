@@ -535,6 +535,7 @@ details.tech { margin: 14px 0 4px; }
 .if-l { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 220px; cursor: pointer; }
 .if-mode { display: grid; gap: 6px; margin: 8px 0 12px; font-size: 13.5px; }
 .if-mode label { display: flex; gap: 8px; align-items: baseline; }
+.if-mode label b { white-space: nowrap; }
 
 /* --- Finestra stretta: barra laterale a sole icone, poi contenuto a una colonna --- */
 @media (max-width: 900px) {
@@ -713,3 +714,16 @@ table.compact td { vertical-align: top; }
 #radar-legend p, #radar-legend li { line-height: 1.5; }
 #sidebar button > span:not(.pill) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sidebar button kbd { flex: none; }
+
+/* Un link dentro una cella va a capo allineato a sinistra come il resto (i pulsanti centrano il testo). */
+.ev-table .linklike { text-align: left; }
+.ports { margin-top: 12px; }
+#net-signals .ev-hint { margin-bottom: 6px; }
+/* Il numero della scorciatoia non deve accorciare il nome della voce: compare solo passando con il mouse. */
+#sidebar button kbd { position: absolute; right: 8px; }
+#sidebar button { position: relative; }
+
+#fn-ports { width: 190px; }
+.cls-new { background: var(--fill); color: var(--accent); }
+
+#fn-egress { width: 100%; box-sizing: border-box; margin-top: 8px; font: 12px/1.5 ui-monospace, monospace; resize: vertical; }

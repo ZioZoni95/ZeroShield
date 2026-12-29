@@ -74,6 +74,7 @@
 // di array semplici usabili in BPF senza costruire struct.
 #define SETTING_ENFORCE 0 // 1 = nega l'accesso, 0 = solo audit (logga e lascia passare)
 #define SETTING_POISON  1 // 1 = drop LLMNR/mDNS/NBT-NS in ingresso
+#define SETTING_INBOUND 2 // 1 = drop delle nuove connessioni TCP in ingresso (tranne allow_inbound)
 
 // Obbligatoria: senza, il kernel non autorizza gli helper GPL-only e i programmi
 // che usano BPF_CORE_READ vengono rifiutati dal loader.
@@ -127,7 +128,7 @@ struct allow_key {
 // poisoning=0 (spento). Verificato con zt-probe su kernel reale (2026-10-02).
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
-    __uint(max_entries, 2);
+    __uint(max_entries, 3);
     __type(key, __u32);
     __type(value, __u32);
 } settings SEC(".maps");
@@ -213,6 +214,40 @@ static __always_inline void count_drop(__u32 saddr, int reason) {
         init.last_ns = now;
         bpf_map_update_elem(&xdp_stats, &saddr, &init, BPF_ANY);
     }
+}
+
+// Sonde TCP in arrivo per sorgente IPv4 (rilevamento delle scansioni di porte). Solo conteggio: una sorgente
+// non finisce mai in una lista nera, perche' l'IP di un SYN si falsifica e chiunque potrebbe farti chiudere fuori il
+// gateway. Lo scarto delle connessioni in ingresso (drop_inbound) guarda il pacchetto, non la reputazione di chi lo manda.
+// ports = 64 bit, uno per gruppo di porte: i bit accesi sono il numero MINIMO di porte diverse toccate nella finestra.
+#define SCAN_WINDOW_NS (60ULL * 1000000000ULL)
+#define TCP_FLAG_RST 0x04
+#define TCP_FLAG_ACK 0x10
+struct scan_stat {
+    __u64 start_ns;
+    __u64 ports;
+    __u8  mac[6]; // scheda da cui arriva l'ultima sonda (il router, se la sorgente e' su un'altra rete)
+    __u16 pad;
+};
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 4096);
+    __type(key, __u32);
+    __type(value, struct scan_stat);
+} xdp_scan SEC(".maps");
+
+static __always_inline void count_probe(__u32 saddr, __u16 dport, struct ethhdr *eth) {
+    __u64 now = bpf_ktime_get_ns();
+    __u64 bit = 1ULL << (((__u32)dport * 2654435761U) >> 26); // 6 bit alti: porte vicine finiscono in bit diversi
+    struct scan_stat *st = bpf_map_lookup_elem(&xdp_scan, &saddr);
+    if (st && now - st->start_ns < SCAN_WINDOW_NS) {
+        st->ports |= bit;
+        __builtin_memcpy(st->mac, eth->h_source, 6);
+        return;
+    }
+    struct scan_stat init = { .start_ns = now, .ports = bit };
+    __builtin_memcpy(init.mac, eth->h_source, 6);
+    bpf_map_update_elem(&xdp_scan, &saddr, &init, BPF_ANY);
 }
 
 // Drop del poisoning su IPv6: solo un totale. Il radar delle UI e' IPv4 (chiave a 4
@@ -365,6 +400,64 @@ static __always_inline __u32 setting(__u32 key, __u32 def) {
     return v ? *v : def;
 }
 
+// Blocco delle connessioni in ingresso (block_inbound). Chi entra lo stesso: porta + sorgente. Una sola trie: la porta sta
+// prima dell'indirizzo, quindi un prefisso di 32 bit vuol dire «questa porta, chiunque» e uno piu' lungo «solo da qui».
+struct inbound_allow {
+    __u32 prefixlen;
+    __u16 zone; // sempre 0
+    __u16 port; // host order: conta solo intera, mai a pezzi
+    __u8  addr[16]; // IPv4 come ::ffff:a.b.c.d
+};
+struct {
+    __uint(type, BPF_MAP_TYPE_LPM_TRIE);
+    __uint(max_entries, 512);
+    __uint(map_flags, BPF_F_NO_PREALLOC);
+    __type(key, struct inbound_allow);
+    __type(value, __u32);
+} allow_inbound SEC(".maps");
+
+// Chi ha bussato con il blocco attivo e su quale porta: fermato, o entrato grazie ad allow_inbound (chi ruba un indirizzo
+// ammesso passa, quindi deve almeno lasciare traccia). IPv4 come ::ffff:a.b.c.d: una mappa sola per le due famiglie.
+struct inbound_key {
+    __u8  addr[16];
+    __u16 port; // host order
+    __u16 allowed; // 1 = ammesso da allow_inbound
+};
+struct inbound_stat {
+    __u64 count;
+    __u64 last_ns;
+    __u8  mac[6];
+    __u16 pad;
+};
+struct {
+    __uint(type, BPF_MAP_TYPE_LRU_HASH);
+    __uint(max_entries, 1024);
+    __type(key, struct inbound_key);
+    __type(value, struct inbound_stat);
+} xdp_inbound SEC(".maps");
+
+// 1 = la connessione va scartata (e contata). Chiamare solo per un TCP senza ACK ne' RST: e' chi bussa da fuori, mai la
+// risposta a una connessione aperta da questo PC. Non serve quindi tenere lo stato delle connessioni.
+static __always_inline int drop_inbound(struct inbound_key *k, struct ethhdr *eth) {
+    if (!setting(SETTING_INBOUND, 0))
+        return 0;
+    struct inbound_allow who = { .prefixlen = 32 + 128, .port = k->port };
+    __builtin_memcpy(who.addr, k->addr, 16);
+    k->allowed = bpf_map_lookup_elem(&allow_inbound, &who) ? 1 : 0;
+    __u64 now = bpf_ktime_get_ns();
+    struct inbound_stat *st = bpf_map_lookup_elem(&xdp_inbound, k);
+    if (st) {
+        __sync_fetch_and_add(&st->count, 1);
+        st->last_ns = now;
+        __builtin_memcpy(st->mac, eth->h_source, 6);
+    } else {
+        struct inbound_stat init = { .count = 1, .last_ns = now };
+        __builtin_memcpy(init.mac, eth->h_source, 6);
+        bpf_map_update_elem(&xdp_inbound, k, &init, BPF_ANY);
+    }
+    return !k->allowed;
+}
+
 // Prototipo: check_access e' definito dopo file_open ma usato da esso.
 // Senza, clang fallisce (niente dichiarazioni implicite in BPF).
 static __always_inline int check_access(struct file_key fk, __u32 rule);
@@ -415,8 +508,6 @@ int xdp_shield(struct xdp_md *ctx) {
     // 2026-11-05). ESP, header sconosciuti, catene piu' lunghe del limite o frammenti non-primi: PASS
     // (non si puo' leggere l'header UDP). Niente blocco subnet su v6.
     if (proto == ETH_P_IPV6) {
-        if (!setting(SETTING_POISON, 1))
-            return XDP_PASS;
         struct ipv6hdr *ip6 = nh;
         if ((void *)(ip6 + 1) > data_end)
             return XDP_PASS;
@@ -424,7 +515,7 @@ int xdp_shield(struct xdp_md *ctx) {
         void *cur = (void *)(ip6 + 1);
 #pragma unroll
         for (int i = 0; i < MAX_V6_EXT; i++) {
-            if (nexthdr == IPPROTO_UDP)
+            if (nexthdr == IPPROTO_UDP || nexthdr == IPPROTO_TCP)
                 break;
             struct ipv6_opt_hdr *eh = cur;
             if ((void *)(eh + 1) > data_end)
@@ -447,10 +538,23 @@ int xdp_shield(struct xdp_md *ctx) {
                 cur += ((__u32)eh->hdrlen + 2) * 4;
                 nexthdr = eh->nexthdr;
             } else {
-                return XDP_PASS; // ESP (cifrato), header sconosciuto o protocollo non UDP
+                return XDP_PASS; // ESP (cifrato), header sconosciuto o protocollo non UDP/TCP
             }
         }
-        if (nexthdr != IPPROTO_UDP)
+        if (nexthdr == IPPROTO_TCP) {
+            __u8 *tcp6 = cur;
+            if ((void *)(tcp6 + 14) > data_end) // header spezzato apposta per nascondere porta e flag
+                return setting(SETTING_INBOUND, 0) ? XDP_DROP : XDP_PASS;
+            if (tcp6[13] & (TCP_FLAG_ACK | TCP_FLAG_RST))
+                return XDP_PASS;
+            struct inbound_key k6 = {};
+            __builtin_memcpy(k6.addr, &ip6->saddr, 16);
+            k6.port = ((__u16)tcp6[2] << 8) | tcp6[3];
+            return drop_inbound(&k6, eth) ? XDP_DROP : XDP_PASS;
+        }
+        if (nexthdr != IPPROTO_UDP) // catena oltre il limite: con il blocco attivo non deve essere una scappatoia
+            return setting(SETTING_INBOUND, 0) ? XDP_DROP : XDP_PASS;
+        if (!setting(SETTING_POISON, 1))
             return XDP_PASS;
         struct udphdr *udp6 = cur;
         if ((void *)(udp6 + 1) > data_end)
@@ -520,6 +624,29 @@ int xdp_shield(struct xdp_md *ctx) {
         __builtin_memcpy(&src, &ip->saddr, 4);
         count_drop(src, 1);
         return XDP_DROP;
+    }
+
+    // -- Sonde TCP (scansione di porte) ---------------------------------------------------
+    // Pacchetto senza ACK e senza RST = qualcuno di fuori che bussa: SYN, ma anche FIN/NULL/XMAS. Le risposte alle
+    // connessioni aperte da questo PC hanno sempre ACK o RST, quindi navigare non conta. Solo primo frammento.
+    if (ip->protocol == IPPROTO_TCP && (bpf_ntohs(ip->frag_off) & 0x1FFF) == 0) {
+        __u32 ihl = ip->ihl * 4;
+        if (ihl >= sizeof(*ip)) {
+            __u8 *tcp = (void *)ip + ihl;
+            if ((void *)(tcp + 14) > data_end) // header spezzato apposta per nascondere porta e flag
+                return setting(SETTING_INBOUND, 0) ? XDP_DROP : XDP_PASS;
+            if (!(tcp[13] & (TCP_FLAG_ACK | TCP_FLAG_RST))) {
+                struct inbound_key k4 = {};
+                k4.addr[10] = k4.addr[11] = 0xff;
+                __builtin_memcpy(k4.addr + 12, &ip->saddr, 4);
+                k4.port = ((__u16)tcp[2] << 8) | tcp[3];
+                __u32 src;
+                __builtin_memcpy(&src, &ip->saddr, 4);
+                count_probe(src, k4.port, eth); // prima del blocco: una scansione si segnala anche se viene fermata
+                if (drop_inbound(&k4, eth))
+                    return XDP_DROP;
+            }
+        }
     }
 
     // Nota: il drop e' su saddr, quindi scarta il traffico PROVENIENTE dalle subnet

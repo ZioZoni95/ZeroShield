@@ -5,6 +5,7 @@ package bpf
 
 import (
 	"encoding/binary"
+	"math/bits"
 	"testing"
 
 	"github.com/cilium/ebpf"
@@ -26,6 +27,9 @@ type xdpObjs struct {
 	XdpShield  *ebpf.Program `ebpf:"xdp_shield"`
 	Settings   *ebpf.Map     `ebpf:"settings"`
 	XdpV6Drops *ebpf.Map     `ebpf:"xdp_v6_drops"`
+	XdpScan    *ebpf.Map     `ebpf:"xdp_scan"`
+	AllowIn    *ebpf.Map     `ebpf:"allow_inbound"`
+	XdpInbound *ebpf.Map     `ebpf:"xdp_inbound"`
 }
 
 // loadXDP carica il vero programma xdp_shield e salta il test se il kernel o i
@@ -52,6 +56,9 @@ func loadXDP(t *testing.T) *xdpObjs {
 		objs.XdpShield.Close()
 		objs.Settings.Close()
 		objs.XdpV6Drops.Close()
+		objs.XdpScan.Close()
+		objs.AllowIn.Close()
+		objs.XdpInbound.Close()
 	})
 	if err := objs.Settings.Put(uint32(1), uint32(1)); err != nil { // SETTING_POISON
 		t.Fatal(err)
@@ -278,5 +285,162 @@ func TestXDPCountsV6Drops(t *testing.T) {
 	}
 	if n != 3 {
 		t.Errorf("contatore v6 = %d, atteso 3", n)
+	}
+}
+
+func tcpSeg(dport uint16, flags byte) []byte {
+	b := make([]byte, 20)
+	copy(b, append(u16(40000), u16(dport)...))
+	b[12], b[13] = 0x50, flags
+	return b
+}
+
+// block_inbound: chi bussa da fuori non entra, le connessioni aperte da questo PC continuano, e gli header spezzati o le
+// catene IPv6 troppo lunghe non sono una scappatoia.
+func TestXDPBlockInbound(t *testing.T) {
+	objs := loadXDP(t)
+	const syn, synAck, ack, rst, fin = 0x02, 0x12, 0x10, 0x04, 0x01
+	v4 := func(l4 []byte) []byte { return vlanFrame(nil, 0x0800, ip4(6, l4)) }
+	v6 := func(l4 []byte) []byte { return vlanFrame(nil, 0x86DD, ip6(6, l4)) }
+	hbh := func(next byte, rest []byte) []byte { return append([]byte{next, 0, 0, 0, 0, 0, 0, 0}, rest...) }
+	long := tcpSeg(5100, syn)
+	for i := 0; i < 7; i++ {
+		next := byte(60)
+		if i == 0 {
+			next = 6
+		}
+		long = hbh(next, long)
+	}
+	cases := []struct {
+		name string
+		pkt  []byte
+		want uint32 // con il blocco acceso; spento passa tutto
+	}{
+		{"v4 SYN", v4(tcpSeg(5100, syn)), xdpDrop},
+		{"v4 SYN con tag VLAN", vlanFrame([]uint16{0x8100}, 0x0800, ip4(6, tcpSeg(5100, syn))), xdpDrop},
+		{"v4 FIN (scansione nascosta)", v4(tcpSeg(5100, fin)), xdpDrop},
+		{"v4 porta lasciata aperta", v4(tcpSeg(22, syn)), xdpPass},
+		{"v4 porta aperta alla mia rete", v4(tcpSeg(5200, syn)), xdpPass},
+		{"v4 porta aperta solo ad altri", v4(tcpSeg(5300, syn)), xdpDrop},
+		{"v6 porta aperta alla mia rete", v6(tcpSeg(5200, syn)), xdpPass},
+		{"v6 porta aperta solo ad altri", v6(tcpSeg(5300, syn)), xdpDrop},
+		{"v4 risposta SYN+ACK", v4(tcpSeg(5100, synAck)), xdpPass},
+		{"v4 dati (ACK)", v4(tcpSeg(5100, ack)), xdpPass},
+		{"v4 RST", v4(tcpSeg(5100, rst)), xdpPass},
+		{"v4 primo frammento con header spezzato", vlanFrame(nil, 0x0800, ip4frag(0x2000, 6, tcpSeg(5100, syn)[:8])), xdpDrop},
+		{"v4 DNS (UDP)", vlanFrame(nil, 0x0800, ip4(17, udp(53, 40000))), xdpPass},
+		{"v4 ping", vlanFrame(nil, 0x0800, ip4(1, make([]byte, 16))), xdpPass},
+		{"v6 SYN", v6(tcpSeg(5100, syn)), xdpDrop},
+		{"v6 SYN dietro hop-by-hop", vlanFrame(nil, 0x86DD, ip6(0, hbh(6, tcpSeg(5100, syn)))), xdpDrop},
+		{"v6 SYN dietro 7 header", vlanFrame(nil, 0x86DD, ip6(60, long)), xdpDrop},
+		{"v6 porta lasciata aperta", v6(tcpSeg(22, syn)), xdpPass},
+		{"v6 risposta SYN+ACK", v6(tcpSeg(5100, synAck)), xdpPass},
+		{"v6 neighbor discovery (ICMPv6)", vlanFrame(nil, 0x86DD, ip6(58, make([]byte, 24))), xdpPass},
+	}
+	// Stesso layout di struct inbound_allow. 22 a tutti; 5200 solo alla sorgente dei pacchetti di prova (10.1.2.0/24 e
+	// fe80::/64); 5300 solo ad altri.
+	type allow struct {
+		PrefixLen  uint32
+		Zone, Port uint16
+		Addr       [16]byte
+	}
+	mapped := func(a, b, c, d byte) [16]byte { return [16]byte{10: 0xff, 11: 0xff, 12: a, 13: b, 14: c, 15: d} }
+	for _, k := range []allow{
+		{32, 0, 22, [16]byte{}},
+		{32 + 96 + 24, 0, 5200, mapped(10, 1, 2, 0)},
+		{32 + 64, 0, 5200, [16]byte{0xfe, 0x80}},
+		{32 + 128, 0, 5300, mapped(10, 1, 2, 4)},
+		{32 + 128, 0, 5300, [16]byte{0xfe, 0x80, 15: 9}},
+	} {
+		if err := objs.AllowIn.Put(k, uint32(1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, on := range []uint32{0, 1} {
+		// Il blocco non deve dipendere dal filtro anti-poisoning.
+		for _, poison := range []uint32{0, 1} {
+			if err := objs.Settings.Put(uint32(1), poison); err != nil {
+				t.Fatal(err)
+			}
+			if err := objs.Settings.Put(uint32(2), on); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range cases {
+				want := c.want
+				if on == 0 {
+					want = xdpPass
+				}
+				if got := run(t, objs.XdpShield, c.pkt); got != want {
+					t.Errorf("%s (blocco=%d poison=%d): XDP=%d, atteso %d", c.name, on, poison, got, want)
+				}
+			}
+		}
+	}
+	// Chiave IPv4 = ::ffff:10.1.2.3, porta: 3 casi bloccati contati x 2 giri.
+	type inKey struct {
+		Addr          [16]byte
+		Port, Allowed uint16
+	}
+	key := inKey{Addr: [16]byte{10: 0xff, 11: 0xff, 12: 10, 13: 1, 14: 2, 15: 3}, Port: 5100}
+	var v struct {
+		Count, LastNs uint64
+		MAC           [6]byte
+		Pad           uint16
+	}
+	if err := objs.XdpInbound.Lookup(key, &v); err != nil || v.Count != 6 || v.MAC != [6]byte{0x04} {
+		t.Errorf("bloccati = %d, scheda %x (%v), attesi 6 e 04:00:00:00:00:00", v.Count, v.MAC, err)
+	}
+	// Chi entra con allow_inbound lascia traccia a parte.
+	key.Port, key.Allowed = 5200, 1
+	if err := objs.XdpInbound.Lookup(key, &v); err != nil || v.Count != 2 || v.MAC != [6]byte{0x04} {
+		t.Errorf("ammessi = %d, scheda %x (%v), attesi 2", v.Count, v.MAC, err)
+	}
+}
+
+// Le sonde TCP si contano per porta e passano sempre; le risposte (ACK, RST) e i frammenti successivi non contano.
+func TestXDPCountsTCPProbes(t *testing.T) {
+	objs := loadXDP(t)
+	tcp := func(dport uint16, flags byte) []byte {
+		b := make([]byte, 20)
+		copy(b, append(u16(40000), u16(dport)...))
+		b[12], b[13] = 0x50, flags
+		return b
+	}
+	src := [4]byte{10, 1, 2, 3} // sorgente usata da ip4()
+	ports := func() int {
+		var v struct {
+			StartNs, Ports uint64
+			MAC            [6]byte
+			Pad            uint16
+		}
+		if err := objs.XdpScan.Lookup(src, &v); err != nil {
+			return 0
+		}
+		return bits.OnesCount64(v.Ports)
+	}
+	send := func(pkt []byte) {
+		if got := run(t, objs.XdpShield, pkt); got != xdpPass {
+			t.Fatalf("una sonda TCP deve passare, XDP=%d", got)
+		}
+	}
+	for p := uint16(1); p <= 100; p++ {
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(p, 0x12)))) // SYN+ACK: risposta
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(p, 0x04)))) // RST
+		send(vlanFrame(nil, 0x0800, ip4frag(0x0010, 6, tcp(p, 0x02))))
+	}
+	if n := ports(); n != 0 {
+		t.Fatalf("risposte e frammenti contati come sonde: %d", n)
+	}
+	for i := 0; i < 5; i++ {
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(443, 0x02))))
+	}
+	if n := ports(); n != 1 {
+		t.Fatalf("stessa porta piu' volte: %d, atteso 1", n)
+	}
+	for p := uint16(20); p < 60; p++ {
+		send(vlanFrame(nil, 0x0800, ip4(6, tcp(p, 0x02))))
+	}
+	if n := ports(); n < 10 {
+		t.Fatalf("40 porte diverse: %d gruppi, attesi almeno 10", n)
 	}
 }

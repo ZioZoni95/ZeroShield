@@ -13,10 +13,13 @@ package xdp
 import (
 	"fmt"
 	"log"
+	"math/bits"
 	"net"
 	"strings"
 
 	"github.com/cilium/ebpf"
+
+	"zt-shield/internal/config"
 )
 
 // lpmKey ha lo stesso layout di lpm_key in zerotrust.c.
@@ -75,6 +78,93 @@ func ReadStats(m *ebpf.Map) []SourceStat {
 	it := m.Iterate()
 	for it.Next(&k, &v) {
 		out = append(out, SourceStat{IP: k, Poison: v.Poison, Subnet: v.Subnet, LastNs: v.LastNs})
+	}
+	return out
+}
+
+// ScanStat: sonde TCP ricevute da una sorgente nella finestra corrente (struct scan_stat in zerotrust.c).
+// Ports e' il numero minimo di porte diverse toccate, StartNs identifica la finestra.
+type ScanStat struct {
+	IP      string
+	Ports   int
+	StartNs uint64
+	MAC     [6]byte
+}
+
+// ReadScans legge le sorgenti che hanno bussato a questo PC.
+func ReadScans(m *ebpf.Map) []ScanStat {
+	var out []ScanStat
+	var k [4]byte
+	var v struct {
+		StartNs, Ports uint64
+		MAC            [6]byte
+		Pad            uint16
+	}
+	it := m.Iterate()
+	for it.Next(&k, &v) {
+		out = append(out, ScanStat{IP: IPString(k), Ports: bits.OnesCount64(v.Ports), StartNs: v.StartNs, MAC: v.MAC})
+	}
+	return out
+}
+
+// inboundAllow ha lo stesso layout di struct inbound_allow in zerotrust.c. Il prefisso conta zona e porta (32 bit) piu' i
+// bit dell'indirizzo.
+type inboundAllow struct {
+	PrefixLen  uint32
+	Zone, Port uint16
+	Addr       [16]byte
+}
+
+func inboundKey(a config.Access) inboundAllow {
+	k := inboundAllow{PrefixLen: 32, Port: a.Port}
+	if a.Net.IsValid() {
+		k.Addr = a.Net.Addr().As16()
+		k.PrefixLen += uint32(128 - a.Net.Addr().BitLen() + a.Net.Bits())
+	}
+	return k
+}
+
+// AllowInbound riempie la trie di chi entra nonostante block_inbound.
+func AllowInbound(m *ebpf.Map, entries []string) error {
+	for _, e := range entries {
+		a, err := config.ParseAccess(e)
+		if err != nil {
+			return err
+		}
+		if err := m.Put(inboundKey(a), uint32(1)); err != nil {
+			return fmt.Errorf("allow_inbound %s: %w", e, err)
+		}
+	}
+	return nil
+}
+
+// InboundStat: connessioni TCP in ingresso fermate da block_inbound o ammesse da allow_inbound, per sorgente e porta (struct inbound_key/inbound_stat).
+type InboundStat struct {
+	IP    string
+	Port  uint16
+	Count uint64
+
+	Allowed bool
+	LastNs  uint64
+	MAC     [6]byte // scheda dell'ultimo pacchetto
+}
+
+// ReadInbound legge chi ha bussato con block_inbound attivo. IPv4 arriva come ::ffff:a.b.c.d e net.IP lo scrive puntato.
+func ReadInbound(m *ebpf.Map) []InboundStat {
+	var out []InboundStat
+	var k struct {
+		Addr    [16]byte
+		Port    uint16
+		Allowed uint16
+	}
+	var v struct {
+		Count, LastNs uint64
+		MAC           [6]byte
+		Pad           uint16
+	}
+	it := m.Iterate()
+	for it.Next(&k, &v) {
+		out = append(out, InboundStat{IP: IPString6(k.Addr), Port: k.Port, Count: v.Count, Allowed: k.Allowed == 1, LastNs: v.LastNs, MAC: v.MAC})
 	}
 	return out
 }

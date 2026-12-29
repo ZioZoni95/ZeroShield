@@ -66,14 +66,16 @@ type ListenEntry struct {
 }
 
 // SourceStat: una sorgente droppata da XDP, per il radar delle UI.
-// Total = Poison+Subnet. LastSeen wall-clock del demone (ktime kernel non
+// Total = Poison+Subnet+Inbound. LastSeen wall-clock del demone (ktime kernel non
 // convertibile direttamente: il demone timestampa quando vede crescere i contatori).
 type SourceStat struct {
 	IP       string `json:"ip"`
 	Poison   uint32 `json:"poison"`
 	Subnet   uint32 `json:"subnet"`
+	Inbound  uint32 `json:"inbound,omitempty"` // connessioni TCP in ingresso bloccate (compreso in Total)
 	Total    uint32 `json:"total"`
 	LastSeen string `json:"last_seen"`
+	New      bool   `json:"new,omitempty"` // comparsa da poco: si manda anche se ha pochi pacchetti
 }
 
 // CanaryAlert: trip esca o massa rilevati dal watcher fanotify.
@@ -131,6 +133,10 @@ type Status struct {
 	BlockSubnets   []string      `json:"block_subnets"`
 	Vpn            VpnStatus     `json:"vpn"`
 	TopSources     []SourceStat  `json:"top_sources"`
+	SourcesTotal   int           `json:"sources_total"` // > len(TopSources) se troncato
+	DropsTotal     uint64        `json:"drops_total"`
+	BlockInbound   bool          `json:"block_inbound"` // attivo davvero (config + enforce)
+	AllowInbound   []string      `json:"allow_inbound"`
 	Listening      []ListenEntry `json:"listening"`
 	ListeningTotal int           `json:"listening_total"` // > len(Listening) se troncato
 	Rules          []RuleSummary `json:"rules"`
@@ -167,9 +173,36 @@ type WireEvent struct {
 	// destinazione "IP:porta" e ambito (lan | internet).
 	Dest  string `json:"dest,omitempty"`
 	Scope string `json:"scope,omitempty"`
+	// Detail: solo per Action "net" (segnale dalla rete, internal/netwatch): cosa e' successo, in una frase.
+	// Rule dice il tipo (port-scan | gateway-mac | new-port | inbound-blocked | inbound-allowed | source-mac | source-dropped), Dest l'indirizzo coinvolto.
+	// Con Action "egress" c'e' solo se la destinazione non e' tra quelle previste (expect_egress).
+	Detail string `json:"detail,omitempty"`
 	// Replay: evento riletto dallo storico alla connessione (non e' successo adesso). Le UI lo
 	// mostrano ma non lo notificano; la GUI lo scarta se l'ha gia' visto (riconnessione).
 	Replay bool `json:"replay,omitempty"`
+}
+
+// NetNotice: titolo della notifica desktop per un segnale dalla rete. ok=false se non merita una notifica: una porta
+// aperta da un programma locale resta in Eventi, chi sviluppa ne apre di continuo.
+func (ev WireEvent) NetNotice() (title string, ok bool) {
+	if ev.Replay {
+		return "", false
+	}
+	if ev.Action == "egress" && ev.Detail != "" {
+		return "ZeroShield — uscita non prevista", true
+	}
+	if ev.Action != "net" {
+		return "", false
+	}
+	switch ev.Rule {
+	case "port-scan":
+		return "ZeroShield — scansione di porte", true
+	case "gateway-mac":
+		return "ZeroShield — il gateway è cambiato", true
+	case "source-mac":
+		return "ZeroShield — possibile indirizzo rubato", true
+	}
+	return "", false
 }
 
 // envelope distingue i tipi sulla stessa connessione.
@@ -277,7 +310,7 @@ func (s *Server) UpdateStatus(st Status) {
 // Publish invia un evento a tutti i connessi (drop se pieni, mai blocco).
 func (s *Server) Publish(ev WireEvent) {
 	ev.Comm, ev.Exe, ev.Rule = SafeText(ev.Comm), SafeText(ev.Exe), SafeText(ev.Rule)
-	ev.Dest, ev.Scope = SafeText(ev.Dest), SafeText(ev.Scope)
+	ev.Dest, ev.Scope, ev.Detail = SafeText(ev.Dest), SafeText(ev.Scope), SafeText(ev.Detail)
 	ev.Time = time.Now().UTC().Format(time.RFC3339)
 	raw, err := json.Marshal(ev)
 	if err != nil {

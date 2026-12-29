@@ -52,13 +52,22 @@ type Choice struct {
 	DisableRules []string            `yaml:"disable_rules,omitempty" json:"disable_rules"`
 	AllowExtra   map[string][]string `yaml:"allow_extra,omitempty" json:"allow_extra"`
 	RemoveAllow  map[string][]string `yaml:"remove_allow,omitempty" json:"remove_allow"`
-	RuleModes    map[string]string   `yaml:"rule_modes,omitempty" json:"rule_modes"`
-	ExtraRules   []CustomRule        `yaml:"extra_rules,omitempty" json:"extra_rules"`
+	// AllowDirs: file o cartelle dell'utente di cui ci si fida anche dopo una ricompilazione (config.AllowDirs).
+	// Mai nel profilo condiviso: sono percorsi personali.
+	AllowDirs  map[string][]string `yaml:"allow_dirs,omitempty" json:"allow_dirs"`
+	RuleModes  map[string]string   `yaml:"rule_modes,omitempty" json:"rule_modes"`
+	ExtraRules []CustomRule        `yaml:"extra_rules,omitempty" json:"extra_rules"`
 	// Interface: interfacce su cui agganciare il filtro di rete (lista csv, come la chiave `interface` del config).
 	// Vuoto = automatica (la rete in uso).
 	Interface string `yaml:"interface,omitempty" json:"interface"`
 	// BlockPoisoning: nil = come il default del demone (acceso). Solo `false` va scritto: spegne il filtro di rete.
 	BlockPoisoning *bool `yaml:"block_poisoning,omitempty" json:"block_poisoning"`
+	// BlockInbound/AllowInbound: blocco delle connessioni TCP in ingresso e chi entra lo stesso («22», «22@192.0.2.5»). Restano su questa
+	// macchina: mai nel profilo condiviso, le porte dipendono dai servizi di ognuno.
+	BlockInbound bool     `yaml:"block_inbound,omitempty" json:"block_inbound"`
+	AllowInbound []string `yaml:"allow_inbound,omitempty,flow" json:"allow_inbound"`
+	// ExpectEgress: programma -> destinazioni previste (config.ExpectEgress). Mai nel profilo condiviso: indirizzi di casa o ufficio.
+	ExpectEgress map[string][]string `yaml:"expect_egress,omitempty" json:"expect_egress"`
 	// Canary: nil = spento.
 	Canary *CanaryChoice `yaml:"canary,omitempty" json:"canary"`
 }
@@ -66,8 +75,8 @@ type Choice struct {
 // Empty: nessuna scelta (il blocco non serve).
 func (c Choice) Empty() bool {
 	return len(c.EnableGroups) == 0 && len(c.DisableRules) == 0 && len(c.AllowExtra) == 0 &&
-		len(c.RemoveAllow) == 0 && len(c.RuleModes) == 0 && len(c.ExtraRules) == 0 && c.Interface == "" &&
-		c.BlockPoisoning == nil && c.Canary == nil
+		len(c.AllowDirs) == 0 && len(c.RemoveAllow) == 0 && len(c.RuleModes) == 0 && len(c.ExtraRules) == 0 && c.Interface == "" &&
+		c.BlockPoisoning == nil && c.Canary == nil && !c.BlockInbound && len(c.AllowInbound) == 0 && len(c.ExpectEgress) == 0
 }
 
 // uniqKeep toglie i doppioni mantenendo l'ordine (per i percorsi l'ordine e' quello scelto dall'utente).
@@ -105,6 +114,14 @@ func normalize(c Choice) Choice {
 			out.AllowExtra[rule] = u
 		}
 	}
+	for rule, dirs := range c.AllowDirs {
+		if u := uniq(dirs); len(u) > 0 {
+			if out.AllowDirs == nil {
+				out.AllowDirs = map[string][]string{}
+			}
+			out.AllowDirs[rule] = u
+		}
+	}
 	for rule, exes := range c.RemoveAllow {
 		if u := uniq(exes); len(u) > 0 {
 			if out.RemoveAllow == nil {
@@ -136,6 +153,16 @@ func normalize(c Choice) Choice {
 	if c.BlockPoisoning != nil && !*c.BlockPoisoning {
 		off := false // acceso = default: non si scrive
 		out.BlockPoisoning = &off
+	}
+	out.BlockInbound = c.BlockInbound
+	out.AllowInbound = uniqKeep(c.AllowInbound)
+	for exe, l := range c.ExpectEgress {
+		if l = uniqKeep(l); len(l) > 0 {
+			if out.ExpectEgress == nil {
+				out.ExpectEgress = map[string][]string{}
+			}
+			out.ExpectEgress[exe] = l
+		}
 	}
 	if c.Canary != nil && c.Canary.Enabled {
 		out.Canary = &CanaryChoice{Enabled: true, Dirs: uniqKeep(c.Canary.Dirs)}
@@ -173,6 +200,16 @@ func validate(c Choice) error {
 			}
 		}
 	}
+	for rule, dirs := range c.AllowDirs {
+		if !name(rule) {
+			return fmt.Errorf("regola %q non valida", rule)
+		}
+		for _, d := range dirs {
+			if !strings.HasPrefix(d, "/") || strings.ContainsAny(d, "*?[\x00\n\r\t") || d != filepath.Clean(d) {
+				return fmt.Errorf("%q: serve un percorso assoluto pulito, senza glob", d)
+			}
+		}
+	}
 	for rule, exes := range c.RemoveAllow {
 		if !name(rule) {
 			return fmt.Errorf("regola %q non valida", rule)
@@ -192,6 +229,12 @@ func validate(c Choice) error {
 		}
 	}
 	if err := config.ValidateInterfaces(c.Interface); err != nil {
+		return err
+	}
+	if err := config.ValidateInbound(c.AllowInbound); err != nil {
+		return err
+	}
+	if _, err := config.ParseEgress(c.ExpectEgress); err != nil {
 		return err
 	}
 	if c.Canary != nil {
@@ -256,7 +299,7 @@ func hasManualKeys(rest string) bool {
 	if err := yaml.Unmarshal([]byte(rest), &m); err != nil {
 		return false // il file e' rotto per altri motivi: lo diranno il parser del demone e Apply
 	}
-	for _, k := range []string{"allow_extra", "disable_rules", "enable_groups", "remove_allow", "rule_modes"} {
+	for _, k := range []string{"allow_extra", "disable_rules", "enable_groups", "remove_allow", "rule_modes", "allow_dirs"} {
 		if _, ok := m[k]; ok {
 			return true
 		}
@@ -272,7 +315,7 @@ var ErrManualRules = errors.New("nel config ci sono gia' extra_rules scritte a m
 var ErrManualInterface = errors.New("nel config c'e' gia' `interface` scritta a mano: modificala li' (o toglila per sceglierla dalla GUI)")
 
 // ErrManualFeature: `block_poisoning` o `canary` sono scritte a mano nel config: la GUI non le puo' definire una seconda volta.
-var ErrManualFeature = errors.New("nel config ci sono gia' `block_poisoning` o `canary` scritte a mano: modificale li' (o toglile per usare i pulsanti)")
+var ErrManualFeature = errors.New("nel config ci sono gia' `block_poisoning`, `block_inbound`, `allow_inbound`, `expect_egress` o `canary` scritte a mano: modificale li' (o toglile per usare i pulsanti)")
 
 // ManualKey dice se il config ha la chiave top-level `key` scritta a mano (fuori dal blocco gestito).
 func ManualKey(text, key string) bool {
@@ -287,6 +330,11 @@ func ManualKey(text, key string) bool {
 	}
 	_, ok := m[key]
 	return ok
+}
+
+// ManualInbound: il blocco delle connessioni in ingresso e' scritto a mano (una delle due chiavi basta).
+func ManualInbound(text string) bool {
+	return ManualKey(text, "block_inbound") || ManualKey(text, "allow_inbound")
 }
 
 // Parse legge le scelte correnti dal blocco gestito. Se le chiavi stanno a mano fuori dal
@@ -328,7 +376,9 @@ func Apply(text string, c Choice) (string, error) {
 	if c.Interface != "" && ManualKey(text, "interface") {
 		return "", ErrManualInterface
 	}
-	if (c.BlockPoisoning != nil && ManualKey(text, "block_poisoning")) || (c.Canary != nil && ManualKey(text, "canary")) {
+	if (c.BlockPoisoning != nil && ManualKey(text, "block_poisoning")) || (c.Canary != nil && ManualKey(text, "canary")) ||
+		((c.BlockInbound || len(c.AllowInbound) > 0) && ManualInbound(text)) ||
+		(len(c.ExpectEgress) > 0 && ManualKey(text, "expect_egress")) {
 		return "", ErrManualFeature
 	}
 	blk, err := Render(c)

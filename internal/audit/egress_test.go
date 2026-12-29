@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"net"
 	"testing"
+
+	"zt-shield/internal/config"
 )
 
 func egressRaw(family uint16, port uint16, addr []byte) []byte {
@@ -102,5 +104,34 @@ func TestFirstSeenReportsOnlyNewPairs(t *testing.T) {
 	}
 	if len(f.seen) > 3 {
 		t.Errorf("tetto superato: %d", len(f.seen))
+	}
+}
+
+func TestOdd(t *testing.T) {
+	expect, err := config.ParseEgress(map[string][]string{"/usr/bin/kubectl": {"6443@192.0.2.0/24", "443"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		exe, ip string
+		port    uint16
+		want    bool
+	}{
+		{"/usr/bin/kubectl", "192.0.2.7", 6443, false},
+		{"/usr/bin/kubectl", "198.51.100.7", 6443, true},
+		{"/usr/bin/kubectl", "2001:db8::1", 443, false}, // porta senza indirizzo: ovunque
+		{"/usr/bin/kubectl", "192.0.2.7", 22, true},
+		{"/usr/bin/kubectl (deleted)", "192.0.2.7", 22, true}, // aggiornato mentre girava
+		{"/usr/bin/git", "198.51.100.7", 22, false},           // nessun elenco: nessun giudizio
+		{"", "198.51.100.7", 22, false},
+	} {
+		if got := odd(expect, c.exe, net.ParseIP(c.ip), c.port); got != c.want {
+			t.Errorf("%s → %s:%d = %v", c.exe, c.ip, c.port, got)
+		}
+	}
+	for _, bad := range []map[string][]string{{"kubectl": {"443"}}, {"/usr/bin/*": {"443"}}, {"/usr/bin/k": {"192.0.2.1:443"}}} {
+		if _, err := config.ParseEgress(bad); err == nil {
+			t.Errorf("%v accettato", bad)
+		}
 	}
 }

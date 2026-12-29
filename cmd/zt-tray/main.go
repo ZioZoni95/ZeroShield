@@ -144,6 +144,10 @@ func (t *tray) apply(s state, st ipc.Status) {
 func (t *tray) eventLoop() {
 	for t.ctx.Err() == nil {
 		_ = ipc.Subscribe(t.ctx, func(ev ipc.WireEvent) {
+			if title, ok := ev.NetNotice(); ok && !guiRunning("/proc") {
+				notify(title, clean(ev.Dest)+" "+clean(ev.Detail))
+				return
+			}
 			if ev.Replay || ev.Action != "blocked" || guiRunning("/proc") {
 				return
 			}
