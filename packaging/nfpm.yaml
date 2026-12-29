@@ -92,6 +92,12 @@ contents:
   - src: scripts/vpn_killswitch.sh
     dst: /usr/share/zeroshield/scripts/vpn_killswitch.sh
     file_info: { mode: 0755 }
+  - src: scripts/wg_devices.sh
+    dst: /usr/share/zeroshield/scripts/wg_devices.sh
+    file_info: { mode: 0755 }
+  - src: packaging/zeroshield-devices.service
+    dst: /usr/lib/systemd/system/zeroshield-devices.service
+    file_info: { mode: 0644 }
   - src: scripts/nm_vpn.sh
     dst: /usr/share/zeroshield/scripts/nm_vpn.sh
     file_info: { mode: 0755 }
@@ -114,6 +120,8 @@ contents:
     dst: /usr/share/doc/zeroshield/TESTING_LAB.md
   - src: docs/CANARY.md
     dst: /usr/share/doc/zeroshield/CANARY.md
+  - src: docs/DISPOSITIVI.md
+    dst: /usr/share/doc/zeroshield/DISPOSITIVI.md
   - src: docs/VPN_SETUP.md
     dst: /usr/share/doc/zeroshield/VPN_SETUP.md
 scripts:

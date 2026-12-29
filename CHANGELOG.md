@@ -2,6 +2,11 @@
 
 Formato: aggiunte, cambiati, corretti. Versioni `0.0.x` = alpha solo-lab.
 
+## [0.0.47] — 2026-12-29
+
+- **Dispositivi fidati via WireGuard** (`scripts/wg_devices.sh`, [`docs/DISPOSITIVI.md`](docs/DISPOSITIVI.md)): ogni dispositivo ha una chiave sua e raggiunge solo le porte che gli dai, comprese quelle pubblicate da Docker. Un dispositivo tolto non entra più. Le regole entrano prima del tunnel: se non si caricano, il tunnel non parte. Spento finché non lo accendi.
+- Non usa `wg-quick`: sul PC di prova (Ubuntu) il profilo AppArmor di sistema gli impedisce di partire.
+
 ## [0.0.46] — 2026-12-29
 
 - **Uscite previste (`expect_egress`)**: per ogni programma, dove è normale che si colleghi dopo aver letto un segreto (`6443@192.0.2.0/24`, `443`). Fuori elenco: evento «Uscita non prevista» e notifica. **Non blocca.** Un programma senza elenco resta solo registrato. Si compila da Funzioni o da Eventi («Segna come prevista…»). Mai nel profilo condiviso.

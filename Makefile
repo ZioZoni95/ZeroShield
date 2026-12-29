@@ -105,6 +105,7 @@ test-scripts:
 	bash scripts/test_configure.sh
 	sudo bash scripts/test_harden.sh
 	sudo bash scripts/test_killswitch.sh
+	sudo bash scripts/test_wg_devices.sh
 
 # Test che richiedono root (fanotify reale del canary). In CI girano con sudo.
 test-root:

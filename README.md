@@ -89,6 +89,8 @@ più vecchie di `main`. Il numero in fondo alla barra laterale della GUI è quel
 |---|---|---|
 | XDP anti-poisoning (IPv4 + IPv6, fino a 2 tag VLAN, primo frammento IPv4 compreso) e radar | ✅ **kernel reale** | `zt-probe -xdp-lo` + pacchetti sintetici contro il vero programma (`BPF_PROG_TEST_RUN`, anche frammenti); traffico frammentato vero non provato |
 | Blocco delle connessioni in ingresso (`block_inbound`, 0.0.44) | 🟢 **visto dal vivo** (un PC) | 2026-12-29: un telefono sulla stessa rete Wi-Fi, verso la porta di un container Docker, fermato e visibile in Eventi e Radar. IPv6, cavo e porte lasciate aperte solo con pacchetti sintetici |
+| Dispositivi fidati (WireGuard, 0.0.47) | 🟡 solo test | traffico vero tra reti isolate (`scripts/test_wg_devices.sh`); mai con un telefono, né insieme a ufw |
+| Uscite previste (`expect_egress`, 0.0.46) | 🟡 solo test | test unitari e GUI; l'audit su cui si appoggia è visto dal vivo |
 | Segnali di intrusione (scansione di porte, gateway sostituito, porta aperta; 0.0.43) | 🟡 solo test | test unitari e pacchetti sintetici; mai visti con una scansione o un attacco vero |
 | Canary anti-ransomware (fanotify) | ✅ **kernel reale** | tocco esca, allarme di massa, kill in `enforce` (`make test-root`) |
 | **Hook LSM dei segreti** | 🟢 **bloccano su un kernel reale** (un PC) | `open`, rinomina, cancellazione, troncamento e `deny_write` con `scripts/collaudo_hooks.sh` (2026-12-01); programmi veri fermati sulle protezioni predefinite. **Non** visti dal vivo: cartelle dei segreti non rinominabili e blocco delle librerie estranee (0.0.39) |
@@ -205,6 +207,8 @@ nome con cui lo chiami.
 * **Segnali di intrusione.** Avvisa se qualcuno scansiona le porte, se l'indirizzo hardware del gateway cambia senza cambiare rete
   (possibile ARP spoofing) o se un programma apre una porta verso la rete. Avvisa e basta: un indirizzo si falsifica, e una lista nera
   automatica potrebbe chiudere fuori il tuo router.
+* **Dispositivi fidati (WireGuard, spento di default).** Un tuo telefono o portatile entra con una chiave sua e raggiunge solo le porte
+  che gli dai. A differenza di `22@indirizzo`, qui l'identità non si falsifica ([`docs/DISPOSITIVI.md`](docs/DISPOSITIVI.md)).
 * **Segreti (LSM).** Hook su `open`, `unlink`, `rename`, `path_truncate` e, sui kernel ≥ 6.2, `file_truncate`
   (opzionale). Ogni regola associa file ai soli binari autorizzati; entrano in whitelist solo **binari di
   root** non scrivibili da altri. Una scrittura semplice passa, `O_TRUNC` e `truncate` passano dalla
@@ -522,6 +526,7 @@ L'elenco completo e aggiornato è in [`docs/PUNTI_APERTI.md`](docs/PUNTI_APERTI.
 | [`docs/TEST_SANDBOX.md`](docs/TEST_SANDBOX.md) · [`TESTING_LAB.md`](docs/TESTING_LAB.md) · [`TESTING.md`](docs/TESTING.md) | Cosa è stato provato su kernel reale; collaudo in VM isolata; collaudo pratico di LSM, XDP, FIDO2 e pentest esterno |
 | [`docs/PROFILO.md`](docs/PROFILO.md) | Profilo condiviso: esportare/importare le scelte tra macchine e rischi |
 | [`docs/BETA.md`](docs/BETA.md) | Cosa manca per la beta e scheda di prova per un'altra persona |
+| [`docs/DISPOSITIVI.md`](docs/DISPOSITIVI.md) | Far entrare un tuo dispositivo con la sua chiave |
 | [`docs/CANARY.md`](docs/CANARY.md) · [`VPN_SETUP.md`](docs/VPN_SETUP.md) | Anti-ransomware: uso e taratura; kill-switch, auto-VPN, ProtonVPN |
 | [`docs/UI_RESEARCH.md`](docs/UI_RESEARCH.md) | Ricerca TUI/GUI e architettura IPC |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`FEATURE_*.md`](docs/) | Piano a fasi e studi sulle estensioni |

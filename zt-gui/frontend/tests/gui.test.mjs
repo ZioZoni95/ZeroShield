@@ -1149,7 +1149,7 @@ for (const v of ['guide', 'config']) {
   await page.click('#sidebar button[data-view="features"]');
   await page.waitForSelector('#fn-root .fn-card');
   const titles = await page.evaluate(() => [...document.querySelectorAll('#fn-root .fn-head b')].map(b => b.textContent));
-  check('funzioni: dieci schede (segreti, rete, ingresso, uscite, canary, avvio, icona, hardening, VPN, FIDO2)', titles.length === 10 && titles.some(t => t.includes('in ingresso')) && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
+  check('funzioni: undici schede (segreti, rete, ingresso, uscite, canary, avvio, icona, hardening, VPN, dispositivi, FIDO2)', titles.length === 11 && titles.some(t => t.includes('in ingresso')) && titles.some(t => t.includes('Anti-ransomware')) && titles.some(t => t.includes('Filtro di rete')), titles.join(' | '));
   check('funzioni: il canary spento mostra le cartelle da scegliere', (await page.locator('#fn-root [data-dir]').count()) === 2);
   check('funzioni: l\'icona (accesa) risulta Attiva', (await page.textContent('#fn-tray')).includes('Attiva'));
 

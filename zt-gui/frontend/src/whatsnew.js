@@ -5,6 +5,13 @@
 // aggiorna non vedrebbe cosa e' cambiato. Il testo e' per chi non conosce il progetto: cosa puoi
 // fare ora, non cosa e' stato modificato nel codice.
 export const WHATS_NEW = {
+    '0.0.47': {
+        title: 'Novità della versione 0.0.47',
+        items: [
+            ['Dispositivi fidati', 'Un tuo telefono o portatile può entrare in questo PC con una chiave sua, solo sulle porte che gli dai. Si prepara da terminale: le istruzioni sono in Funzioni, «Dispositivi fidati».'],
+        ],
+        note: 'Spento finché non lo accendi tu.',
+    },
     '0.0.46': {
         title: 'Novità della versione 0.0.46',
         items: [

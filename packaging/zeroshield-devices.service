@@ -1,0 +1,15 @@
+# Tunnel dei dispositivi fidati (scripts/wg_devices.sh). Spento finche' non lo accendi con: wg_devices.sh on
+[Unit]
+Description=ZeroShield - dispositivi fidati via WireGuard
+# nftables.service svuota tutte le regole quando parte: le nostre vanno dopo.
+After=network-pre.target nftables.service ufw.service
+ConditionPathExists=/etc/wireguard/zt-wg0.conf
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/share/zeroshield/scripts/wg_devices.sh up
+ExecStop=/usr/share/zeroshield/scripts/wg_devices.sh down
+
+[Install]
+WantedBy=multi-user.target

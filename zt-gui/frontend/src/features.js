@@ -154,6 +154,11 @@ export function createFeaturesView(d) {
             vpnCfg ? toggle('fn-ks', ks, ['Attivo', 'Spento'], false) + ` <button class="linklike" data-go="net">Stato della rete →</button>`
                    : `<button class="linklike" data-go="net">Vedi lo stato della rete →</button>`));
 
+        // Dispositivi fidati: da terminale (la chiave del dispositivo si mostra una volta sola)
+        cards.push(card('Dispositivi fidati (WireGuard)', 'Da terminale', 'off',
+            `Un tuo telefono o portatile entra con una <b>chiave sua</b> e raggiunge solo le porte che gli dai; chi non ha la chiave non vede nulla. <code>sudo bash /usr/share/zeroshield/scripts/wg_devices.sh add telefono 22</code>, poi <code>on</code>. <span class="rl-d">Provato con traffico vero in reti isolate, non ancora con un telefono.</span>`,
+            ''));
+
         // 9. FIDO2: interattivo (chiave fisica, PIN, tocco): solo da terminale
         cards.push(card('Chiave FIDO2 (firma dei commit)', 'Da terminale', 'off',
             `Crea una chiave SSH legata alla tua chiave fisica (serve il PIN e un tocco) e configura git per firmare i commit. È interattiva, quindi non si può fare da qui: lancia nel terminale <code>bash /usr/share/zeroshield/scripts/setup_fido2.sh</code>. <span class="rl-d">Mai eseguito su un sistema vero.</span>`,
